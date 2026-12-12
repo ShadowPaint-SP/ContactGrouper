@@ -5,6 +5,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class EditableMembershipUpdatePlanTest {
+    @Test
+    fun `bulk changes preserve untouched memberships and undo restores assignment order`() {
+        val groups = (1..3).associateWith { Group(it, "Group $it", Color.Red) }
+        val original = GroupMembership(1, 42, 100, GroupSyncSource.DEVICE)
+        val unrelated = GroupMembership(3, 42, 150)
+        val existing = GroupMembership(2, 43, 120)
+        val edit = MembershipEdit.Bulk(setOf(42L, 43L), mapOf(1 to false, 2 to true))
+        val delta = edit.plan(listOf(original, unrelated, existing), groups, 140)
+        val added = GroupMembership(2, 42, 151)
+        assertEquals(listOf(added), delta.added)
+        assertEquals(listOf(original), delta.removed)
+        assertEquals(
+            MembershipDelta(listOf(original), listOf(added)),
+            delta.inverseIfCurrent(listOf(existing, added, unrelated))
+        )
+    }
+
+    @Test
+    fun `undo rejects a membership restored or reassigned since the edit`() {
+        val added = GroupMembership(1, 42, 101)
+        val removed = GroupMembership(2, 42, 100)
+        val delta = MembershipDelta(listOf(added), listOf(removed))
+        assertEquals(null, delta.inverseIfCurrent(listOf(added, removed)))
+        assertEquals(null, delta.inverseIfCurrent(listOf(added.copy(assignedAt = 102))))
+    }
+
 
     @Test
     fun `unchanged selection produces no membership updates`() {

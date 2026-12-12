@@ -1,6 +1,7 @@
 package de.drvlabs.contactgrouper.groups
 
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +20,8 @@ class AddGroupViewModel(
     private val mutableMessages = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val messages = mutableMessages.asSharedFlow()
 
+    fun setColor(color: Color) = mutableState.update { it.copy(color = color) }
+
     fun setGroupName(name: String) {
         mutableState.update { it.copy(name = name) }
     }
@@ -34,6 +37,7 @@ class AddGroupViewModel(
     suspend fun saveGroup(): GroupMutationResult {
         val result = repository.createLocalGroup(
             name = state.value.name,
+            color = state.value.color,
             ringtoneUri = state.value.ringtoneUri
         )
         if (result.isSuccess) {

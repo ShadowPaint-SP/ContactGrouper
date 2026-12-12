@@ -113,7 +113,7 @@ abstract class GroupDatabase : RoomDatabase() {
                                     INSERT OR REPLACE INTO `GroupMembership` (`groupId`, `contactId`, `assignedAt`, `source`)
                                     VALUES (?, ?, ?, ?)
                                     """.trimIndent(),
-                                    arrayOf(groupId, contactId, counter[0], GroupSyncSource.LOCAL.name)
+                                    arrayOf<Any>(groupId, contactId, counter[0], GroupSyncSource.LOCAL.name)
                                 )
                             }
                     }

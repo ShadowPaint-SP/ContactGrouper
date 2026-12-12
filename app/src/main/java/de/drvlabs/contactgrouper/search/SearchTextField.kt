@@ -1,7 +1,7 @@
 package de.drvlabs.contactgrouper.search
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -30,7 +30,7 @@ fun SearchTextField(
         onValueChange = onQueryChange,
         modifier = modifier
             .fillMaxWidth()
-            .height(62.dp),
+            .heightIn(min = 62.dp),
         shape = RoundedCornerShape(20.dp),
         label = { Text(label) },
         leadingIcon = {

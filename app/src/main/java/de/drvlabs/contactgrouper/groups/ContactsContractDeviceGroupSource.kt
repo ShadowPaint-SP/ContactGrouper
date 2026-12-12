@@ -3,6 +3,7 @@ package de.drvlabs.contactgrouper.groups
 import android.content.ContentResolver
 import android.database.Cursor
 import android.provider.ContactsContract
+import de.drvlabs.contactgrouper.contacts.queryContacts
 
 class ContactsContractDeviceGroupSource(
     private val contentResolver: ContentResolver
@@ -23,7 +24,7 @@ class ContactsContractDeviceGroupSource(
             ContactsContract.Groups.DELETED
         )
 
-        contentResolver.query(
+        contentResolver.queryContacts(
             ContactsContract.Groups.CONTENT_URI,
             groupProjection,
             """
@@ -32,7 +33,7 @@ class ContactsContractDeviceGroupSource(
             """.trimIndent(),
             null,
             "${ContactsContract.Groups.TITLE} COLLATE NOCASE ASC"
-        )?.use { cursor ->
+        ).use { cursor ->
             val idIndex = cursor.getColumnIndexOrThrow(ContactsContract.Groups._ID)
             val titleIndex = cursor.getColumnIndexOrThrow(ContactsContract.Groups.TITLE)
 
@@ -75,13 +76,13 @@ class ContactsContractDeviceGroupSource(
             ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID
         )
 
-        contentResolver.query(
+        contentResolver.queryContacts(
             ContactsContract.Data.CONTENT_URI,
             membershipProjection,
             "${ContactsContract.Data.MIMETYPE} = ?",
             arrayOf(ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE),
             null
-        )?.use { cursor ->
+        ).use { cursor ->
             val contactIdIndex = cursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
             val groupRowIdIndex = cursor.getColumnIndexOrThrow(
                 ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID

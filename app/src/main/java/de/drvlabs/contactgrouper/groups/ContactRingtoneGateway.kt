@@ -3,7 +3,7 @@ package de.drvlabs.contactgrouper.groups
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.provider.ContactsContract
-import kotlinx.coroutines.CancellationException
+import de.drvlabs.contactgrouper.contacts.queryContacts
 
 interface ContactRingtoneGateway {
     suspend fun getCurrentRingtone(contactId: Long): String?
@@ -15,26 +15,15 @@ class AndroidContactRingtoneGateway(
 ) : ContactRingtoneGateway {
 
     override suspend fun getCurrentRingtone(contactId: Long): String? {
-        return providerCall(
-            operation = "getCurrentRingtone",
-            fallback = null,
-            context = mapOf("contactId" to contactId)
-        ) {
-            contentResolver.query(
-                ContactsContract.Contacts.CONTENT_URI,
-                arrayOf(ContactsContract.Contacts.CUSTOM_RINGTONE),
-                "${ContactsContract.Contacts._ID} = ?",
-                arrayOf(contactId.toString()),
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    cursor.getString(
-                        cursor.getColumnIndexOrThrow(ContactsContract.Contacts.CUSTOM_RINGTONE)
-                    )
-                } else {
-                    null
-                }
-            }
+        return contentResolver.queryContacts(
+            ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(ContactsContract.Contacts.CUSTOM_RINGTONE),
+            "${ContactsContract.Contacts._ID} = ?",
+            arrayOf(contactId.toString()),
+            null
+        ).use { cursor ->
+            check(cursor.moveToFirst()) { "Contact missing while reading original ringtone" }
+            cursor.getString(0)
         }
     }
 
@@ -49,11 +38,7 @@ class AndroidContactRingtoneGateway(
 
         return providerCall(
             operation = "applyRingtone",
-            fallback = false,
-            context = mapOf(
-                "contactId" to contactId,
-                "ringtoneUri" to ringtoneUri
-            )
+            context = mapOf("contactId" to contactId)
         ) {
             contentResolver.update(
                 ContactsContract.Contacts.CONTENT_URI,
@@ -61,28 +46,30 @@ class AndroidContactRingtoneGateway(
                 "${ContactsContract.Contacts._ID} = ?",
                 arrayOf(contactId.toString())
             ) > 0
-        }
+        }.getOrDefault(false)
     }
+}
 
-    private inline fun <T> providerCall(
-        operation: String,
-        fallback: T,
-        context: Map<String, Any?> = emptyMap(),
-        block: () -> T
-    ): T {
-        return try {
-            block()
-        } catch (throwable: Throwable) {
-            when (throwable) {
-                is CancellationException -> throw throwable
-                is SecurityException -> throw throwable
-                is Exception -> {
-                    GroupSyncDiagnostics.reportFailure(operation, throwable, context)
-                    fallback
-                }
-
-                else -> throw throwable
-            }
-        }
+// A successful null read means the contact originally used the system default.
+// If we cannot read the original, skip this contact so we can still restore it later.
+internal suspend fun ContactRingtoneGateway.applyGroupRingtone(
+    contactId: Long,
+    groupId: Int,
+    ringtoneUri: String,
+    existingState: ContactRingtoneState?
+): ContactRingtoneState? {
+    val baseline = if (existingState?.lastAppliedGroupId == null) {
+        providerCall("getCurrentRingtone", mapOf("contactId" to contactId)) {
+            getCurrentRingtone(contactId)
+        }.getOrElse { return null }
+    } else {
+        existingState.baselineRingtoneUri
     }
+    if (!applyRingtone(contactId, ringtoneUri)) return null
+    return ContactRingtoneState(
+        contactId = contactId,
+        baselineRingtoneUri = baseline,
+        lastAppliedGroupId = groupId,
+        lastAppliedRingtoneUri = ringtoneUri
+    )
 }

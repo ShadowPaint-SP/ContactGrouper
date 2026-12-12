@@ -177,23 +177,10 @@ class DeviceGroupSyncManagerTest {
 
         override suspend fun getGroup(groupId: Int): Group? = null
 
-        override suspend fun createLocalGroup(name: String, ringtoneUri: android.net.Uri?): GroupMutationResult {
-            error("unused")
-        }
-
-        override suspend fun assignContactsToGroups(
-            groupIds: List<Int>,
-            contactIds: List<Long>
-        ): GroupMutationResult {
-            error("unused")
-        }
-
-        override suspend fun setContactGroups(
-            contactId: Long,
-            groupIds: List<Int>
-        ): GroupMutationResult {
-            error("unused")
-        }
+        override suspend fun createLocalGroup(name: String, ringtoneUri: android.net.Uri?, color: androidx.compose.ui.graphics.Color) = error("unused")
+        override suspend fun editGroup(groupId: Int, name: String, color: androidx.compose.ui.graphics.Color) = error("unused")
+        override suspend fun changeMemberships(edit: MembershipEdit) = error("unused")
+        override suspend fun undoMemberships(delta: MembershipDelta) = error("unused")
 
         override suspend fun removeContactFromGroup(
             groupId: Int,

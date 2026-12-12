@@ -2,6 +2,7 @@ package de.drvlabs.contactgrouper.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 class SharedPreferencesAppSettingsStore(
     private val sharedPreferences: SharedPreferences
@@ -20,16 +21,16 @@ class SharedPreferencesAppSettingsStore(
     }
 
     override fun save(settings: AppSettings) {
-        sharedPreferences.edit()
-            .putBoolean(
+        sharedPreferences.edit {
+            putBoolean(
                 KEY_AUTO_SYNC_DEVICE_GROUP_CHANGES,
                 settings.autoSyncDeviceGroupChanges
             )
-            .putBoolean(
+            putBoolean(
                 KEY_HAS_SEEN_MULTIPLE_GROUPS_RINGTONE_INFO,
                 settings.hasSeenMultipleGroupsRingtoneInfo
             )
-            .commit()
+        }
     }
 
     companion object {

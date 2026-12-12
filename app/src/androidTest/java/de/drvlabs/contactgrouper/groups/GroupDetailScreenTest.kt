@@ -4,11 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasSetTextAction
+import de.drvlabs.contactgrouper.contacts.Contact
 import androidx.navigation.compose.rememberNavController
 import de.drvlabs.contactgrouper.contacts.ContactsListState
 import org.junit.Assert.assertEquals
@@ -19,6 +22,35 @@ class GroupDetailScreenTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun memberPickerExcludesExistingMembersAndKeepsSelectionsAcrossSearches() {
+        var saved = emptySet<Long>()
+        val contacts = listOf("Ada", "Ben", "Clara").mapIndexed { index, name ->
+            Contact(index.toLong(), name, null, null, customRingtone = null,
+                groupIds = if (index == 0) listOf(7) else emptyList())
+        }
+        composeRule.setContent {
+            GroupDetailScreen(
+                rememberNavController(), 7, ContactsListState(contacts),
+                GroupsListState(listOf(Group(7, "Family", Color.Blue))),
+                onEdit = { _, _ -> error("unused") },
+                onAddMembers = {
+                    saved = it
+                    GroupMutationResult.Success
+                },
+                onChangeRingtone = { error("unused") },
+                onDeleteGroup = { error("unused") }
+            )
+        }
+        composeRule.onNodeWithText("Add members").performClick()
+        composeRule.onAllNodesWithText("Ada").assertCountEquals(0)
+        composeRule.onNodeWithText("Ben").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Cla")
+        composeRule.onNodeWithText("Clara").performClick()
+        composeRule.onNodeWithText("Add (2)").performClick()
+        composeRule.runOnIdle { assertEquals(setOf(1L, 2L), saved) }
+    }
 
     @Test
     fun deviceBackedGroupDeleteShowsDeviceWideWarningAndCancelDoesNotDelete() {
@@ -39,6 +71,8 @@ class GroupDetailScreenTest {
                         )
                     )
                 ),
+                onEdit = { _, _ -> error("unused") },
+                onAddMembers = { error("unused") },
                 onChangeRingtone = { GroupMutationResult.Success },
                 onDeleteGroup = {
                     deleteCalls += 1
@@ -78,6 +112,8 @@ class GroupDetailScreenTest {
                         )
                     )
                 ),
+                onEdit = { _, _ -> error("unused") },
+                onAddMembers = { error("unused") },
                 onChangeRingtone = { GroupMutationResult.Success },
                 onDeleteGroup = {
                     deleteCalls += 1

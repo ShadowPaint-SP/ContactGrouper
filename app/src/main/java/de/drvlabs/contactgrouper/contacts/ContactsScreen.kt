@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +44,7 @@ import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.toMutableStateMap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,10 +70,11 @@ import de.drvlabs.contactgrouper.groups.Group
 import de.drvlabs.contactgrouper.groups.GroupMutationResult
 import de.drvlabs.contactgrouper.groups.isSuccess
 import de.drvlabs.contactgrouper.search.SearchTextField
-import de.drvlabs.contactgrouper.search.filterContactsBySearchQuery
+import de.drvlabs.contactgrouper.search.contactSearchIndex
 import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
 import de.drvlabs.contactgrouper.ui.theme.visibleGroupColor
-import kotlinx.coroutines.CoroutineScope
+import androidx.compose.material3.FilterChip
+import de.drvlabs.contactgrouper.groups.MembershipEdit
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -80,7 +84,7 @@ fun ContactsMainScreen(
     state: ContactsListState,
     groups: List<Group>,
     onCreateContact: () -> Unit,
-    onSetContactsGroups: suspend (Map<Long, List<Int>>) -> GroupMutationResult,
+    onSetContactsGroups: suspend (MembershipEdit.Bulk) -> GroupMutationResult,
     hasSeenMultipleGroupsRingtoneInfo: Boolean = true,
     onMultipleGroupsRingtoneInfoAcknowledged: () -> Unit = {}
 ) {
@@ -89,13 +93,14 @@ fun ContactsMainScreen(
     val isInSelectionMode = selectedContacts.isNotEmpty()
     var showAssignGroupDialog by remember { mutableStateOf(false) }
     var multipleGroupsRingtoneInfo by remember { mutableStateOf<MultipleGroupsRingtoneInfo?>(null) }
-    val coroutineScope = rememberCoroutineScope()
-    val filteredContacts = remember(state.contacts, groups, searchQuery) {
-        filterContactsBySearchQuery(
-            contacts = state.contacts,
-            groups = groups,
-            query = searchQuery
-        )
+    val searchIndex = remember(state.contacts, groups) {
+        contactSearchIndex(state.contacts, groups)
+    }
+    var ungrouped by rememberSaveable { mutableStateOf(false) }
+    val ungroupedCount = remember(state.contacts) { state.contacts.count { it.groupIds.isEmpty() } }
+    val filteredContacts = remember(searchIndex, searchQuery, ungrouped) {
+        val matches = searchIndex.filter(searchQuery)
+        if (ungrouped) matches.filter { it.groupIds.isEmpty() } else matches
     }
 
     BackHandler(enabled = isInSelectionMode) {
@@ -112,7 +117,9 @@ fun ContactsMainScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()
+        ) {
             SearchTextField(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
@@ -120,6 +127,14 @@ fun ContactsMainScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
 
+            if (state.contacts.isNotEmpty()) {
+                FilterChip(
+                    selected = ungrouped,
+                    onClick = { ungrouped = !ungrouped },
+                    label = { Text(stringResource(R.string.ungrouped, ungroupedCount)) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
             when {
                 state.contacts.isEmpty() -> {
                     ContactsEmptyMessage(
@@ -129,7 +144,8 @@ fun ContactsMainScreen(
                 }
                 filteredContacts.isEmpty() -> {
                     ContactsEmptyMessage(
-                        messageResId = R.string.contacts_search_empty,
+                        messageResId = if (ungrouped && ungroupedCount == 0) R.string.all_grouped
+                            else R.string.contacts_search_empty,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -156,30 +172,30 @@ fun ContactsMainScreen(
                     )
                 }
             }
-        }
-
-        FloatingActionButton(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 16.dp, end = 24.dp),
-            onClick = {
-                if (isInSelectionMode) {
-                    showAssignGroupDialog = true
-                } else {
-                    onCreateContact()
+            if (isInSelectionMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { selectedContacts = emptySet() }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { showAssignGroupDialog = true }) {
+                        Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.contacts_assign_groups, selectedContacts.size))
+                    }
                 }
             }
-        ) {
-            if (isInSelectionMode) {
-                Icon(
-                    imageVector = Icons.Default.GroupAdd,
-                    contentDescription = stringResource(R.string.contacts_assign_groups)
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Create contact"
-                )
+        }
+
+        if (!isInSelectionMode) {
+            FloatingActionButton(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 16.dp, end = 24.dp),
+                onClick = onCreateContact
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.contact_create))
             }
         }
 
@@ -189,23 +205,18 @@ fun ContactsMainScreen(
                 groups = groups,
                 selectedContacts = selectedContactModels,
                 onDismiss = { showAssignGroupDialog = false },
-                onAssign = { contactGroupIds ->
-                    setContactsGroups(
-                        scope = coroutineScope,
-                        contactGroupIds = contactGroupIds,
-                        onSetContactsGroups = onSetContactsGroups,
-                        onSuccess = {
-                            multipleGroupsRingtoneInfo =
-                                findMultipleGroupsRingtoneInfoAfterAssignments(
-                                    contacts = state.contacts,
-                                    groups = groups,
-                                    assignedEditableGroupIdsByContact = contactGroupIds,
-                                    hasSeenMultipleGroupsRingtoneInfo = hasSeenMultipleGroupsRingtoneInfo
-                                )
-                            selectedContacts = emptySet()
-                            showAssignGroupDialog = false
-                        }
-                    )
+                onAssign = { edit, contactGroupIds ->
+                    if (onSetContactsGroups(edit).isSuccess) {
+                        multipleGroupsRingtoneInfo =
+                            findMultipleGroupsRingtoneInfoAfterAssignments(
+                                contacts = state.contacts,
+                                groups = groups,
+                                assignedEditableGroupIdsByContact = contactGroupIds,
+                                hasSeenMultipleGroupsRingtoneInfo = hasSeenMultipleGroupsRingtoneInfo
+                            )
+                        selectedContacts = emptySet()
+                        showAssignGroupDialog = false
+                    }
                 }
             )
         }
@@ -242,56 +253,28 @@ private fun ContactsEmptyMessage(
     }
 }
 
-private fun setContactsGroups(
-    scope: CoroutineScope,
-    contactGroupIds: Map<Long, List<Int>>,
-    onSetContactsGroups: suspend (Map<Long, List<Int>>) -> GroupMutationResult,
-    onSuccess: () -> Unit
-) {
-    scope.launch {
-        val result = onSetContactsGroups(contactGroupIds)
-        if (result.isSuccess) {
-            onSuccess()
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssignToGroupDialog(
     groups: List<Group>,
     selectedContacts: List<Contact>,
     onDismiss: () -> Unit,
-    onAssign: (Map<Long, List<Int>>) -> Unit
+    onAssign: suspend (MembershipEdit.Bulk, Map<Long, List<Int>>) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val editableGroups = groups.filter { it.isMembershipEditable }
     val initialGroupStates = remember(selectedContacts, editableGroups) {
         initialBulkGroupMembershipStates(selectedContacts, editableGroups)
     }
-    val groupStates = remember(initialGroupStates) {
-        mutableStateListOf<Pair<Int, BulkGroupMembershipState>>().apply {
-            addAll(initialGroupStates.toList())
-        }
-    }
-
-    fun groupState(groupId: Int): BulkGroupMembershipState {
-        return groupStates.firstOrNull { it.first == groupId }?.second
-            ?: BulkGroupMembershipState.Unselected
-    }
-
-    fun setGroupState(groupId: Int, state: BulkGroupMembershipState) {
-        val index = groupStates.indexOfFirst { it.first == groupId }
-        if (index >= 0) {
-            groupStates[index] = groupId to state
-        }
-    }
+    val groupStates = remember(initialGroupStates) { initialGroupStates.toList().toMutableStateMap() }
 
     fun cycleGroupState(groupId: Int) {
-        setGroupState(groupId, nextBulkGroupMembershipState(groupState(groupId)))
+        groupStates[groupId] = nextBulkGroupMembershipState(groupStates.getValue(groupId))
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(R.string.contacts_manage_groups)) },
         text = {
             if (editableGroups.isEmpty()) {
@@ -299,7 +282,7 @@ private fun AssignToGroupDialog(
             } else {
                 LazyColumn {
                     items(editableGroups) { group ->
-                        val state = groupState(group.id)
+                        val state = groupStates.getValue(group.id)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -324,21 +307,22 @@ private fun AssignToGroupDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onAssign(
-                        buildBulkContactGroupSelections(
-                            selectedContacts = selectedContacts,
-                            editableGroups = editableGroups,
-                            groupStates = groupStates.toMap()
-                        )
-                    )
+                    saving = true
+                    val changes = groupStates.filter { (id, value) -> value != initialGroupStates[id] }
+                        .mapValues { it.value == BulkGroupMembershipState.Selected }
+                    val edit = MembershipEdit.Bulk(selectedContacts.map { it.id }.toSet(), changes)
+                    val selections = buildBulkContactGroupSelections(selectedContacts, editableGroups, groupStates)
+                    scope.launch {
+                        try { onAssign(edit, selections) } finally { saving = false }
+                    }
                 },
-                enabled = editableGroups.isNotEmpty() && selectedContacts.isNotEmpty()
+                enabled = !saving && selectedContacts.isNotEmpty() && groupStates.toMap() != initialGroupStates
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -361,14 +345,17 @@ fun ContactList(
     groups: List<Group> = emptyList(),
     selectedContacts: Set<Long> = emptySet(),
     onContactClick: (Contact) -> Unit,
-    onContactLongClick: (Contact) -> Unit
+    onContactLongClick: ((Contact) -> Unit)? = null
 ) {
-    val groupedContacts = contacts.groupBy { it.displayName.firstOrNull()?.uppercase() ?: "#" }
-    val groupsById = groups.associateBy { it.id }
+    val groupedContacts = remember(contacts) {
+        contacts.groupBy { it.displayName.firstOrNull()?.uppercase() ?: "#" }
+    }
+    val groupsById = remember(groups) { groups.associateBy(Group::id) }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
 
     LazyColumn(
+        contentPadding = PaddingValues(bottom = if (onContactLongClick != null && selectedContacts.isEmpty()) 88.dp else 0.dp),
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -388,7 +375,7 @@ fun ContactList(
 
             item { Spacer(Modifier.size(8.dp)) }
 
-            itemsIndexed(contactsInGroup) { index, contact ->
+            itemsIndexed(contactsInGroup, key = { _, contact -> contact.id }) { index, contact ->
                 val isSelected = selectedContacts.contains(contact.id)
                 val cardContainerColor = if (isSelected) {
                     MaterialTheme.colorScheme.tertiaryContainer
@@ -434,9 +421,11 @@ fun ContactList(
                                 .fillMaxWidth()
                                 .combinedClickable(
                                     onClick = { onContactClick(contact) },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onContactLongClick(contact)
+                                    onLongClick = onContactLongClick?.let { select ->
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            select(contact)
+                                        }
                                     }
                                 )
                                 .padding(horizontal = 16.dp, vertical = 12.dp),

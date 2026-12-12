@@ -5,7 +5,7 @@ import de.drvlabs.contactgrouper.R
 
 enum class GroupMutationAction {
     CREATE_GROUP,
-    ASSIGN_CONTACTS,
+    EDIT_GROUP,
     SET_CONTACT_GROUPS,
     REMOVE_MEMBERSHIP,
     CHANGE_RINGTONE,
@@ -19,6 +19,7 @@ sealed interface GroupMutationResult {
         val action: GroupMutationAction
     ) : GroupMutationResult
     data object PermissionDenied : GroupMutationResult
+    data object DuplicateName : GroupMutationResult
     data object Conflict : GroupMutationResult
     data object InvalidRequest : GroupMutationResult
     data object ReservedSystemGroupName : GroupMutationResult
@@ -33,6 +34,7 @@ fun GroupMutationResult.userMessageResId(): Int? {
         GroupMutationResult.Success -> null
         GroupMutationResult.PermissionDenied -> R.string.mutation_permission_denied
 
+        GroupMutationResult.DuplicateName -> R.string.duplicate_name
         GroupMutationResult.Conflict -> R.string.mutation_conflict
 
         GroupMutationResult.InvalidRequest -> R.string.mutation_invalid_request
@@ -40,9 +42,8 @@ fun GroupMutationResult.userMessageResId(): Int? {
         GroupMutationResult.ReservedSystemGroupName -> R.string.mutation_reserved_system_group_name
 
         is GroupMutationResult.ProviderWriteFailed -> when (action) {
+            GroupMutationAction.EDIT_GROUP -> R.string.rename_failed
             GroupMutationAction.CREATE_GROUP -> R.string.mutation_create_group_provider_failed
-
-            GroupMutationAction.ASSIGN_CONTACTS -> R.string.mutation_assign_contacts_provider_failed
 
             GroupMutationAction.SET_CONTACT_GROUPS -> R.string.mutation_set_contact_groups_provider_failed
 

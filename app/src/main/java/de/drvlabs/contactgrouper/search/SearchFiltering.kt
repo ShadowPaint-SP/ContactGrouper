@@ -3,109 +3,69 @@ package de.drvlabs.contactgrouper.search
 import de.drvlabs.contactgrouper.contacts.Contact
 import de.drvlabs.contactgrouper.groups.Group
 import java.text.Normalizer
-import java.util.Locale
 
-fun filterContactsBySearchQuery(
-    contacts: List<Contact>,
-    groups: List<Group>,
-    query: String
-): List<Contact> {
-    val searchTerms = query.searchTerms()
-    if (searchTerms.isEmpty()) {
-        return contacts
-    }
-
-    val groupsById = groups.associateBy(Group::id)
-    return contacts.filter { contact ->
-        val groupNames = contact.groupIds.mapNotNull { groupId -> groupsById[groupId]?.name }
-        contact.searchIndex(groupNames).matchesAll(searchTerms)
-    }
-}
-
-fun filterGroupsBySearchQuery(
-    groups: List<Group>,
-    contacts: List<Contact>,
-    query: String
-): List<Group> {
-    val searchTerms = query.searchTerms()
-    if (searchTerms.isEmpty()) {
-        return groups
-    }
-
-    val contactsByGroupId = buildMap<Int, MutableList<Contact>> {
-        contacts.forEach { contact ->
-            contact.groupIds.forEach { groupId ->
-                getOrPut(groupId) { mutableListOf() }.add(contact)
+// Delay normalization until the first search, then reuse it for subsequent keystrokes.
+internal class SearchIndex<T>(private val items: List<T>, fields: (T) -> List<String>) {
+    private val values by lazy {
+        items.map { item ->
+            buildList {
+                fields(item).forEach { field ->
+                    val normalized = field.normalizeForSearch()
+                    add(normalized)
+                    if (' ' in normalized) add(normalized.replace(" ", ""))
+                }
             }
         }
     }
 
-    return groups.filter { group ->
-        group.searchIndex(contactsByGroupId[group.id].orEmpty()).matchesAll(searchTerms)
+    fun filter(query: String): List<T> {
+        val normalized = query.normalizeForSearch()
+        if (normalized.isEmpty()) return items
+        val terms = normalized.split(' ')
+        return items.filterIndexed { index, _ ->
+            terms.all { term -> values[index].any { term in it } }
+        }
     }
 }
 
-private fun Contact.searchIndex(groupNames: List<String>): List<String> {
-    return buildSearchIndex(
+internal fun contactSearchIndex(contacts: List<Contact>, groups: List<Group>): SearchIndex<Contact> {
+    val groupsById = groups.associateBy(Group::id)
+    return SearchIndex(contacts) { contact ->
         buildList {
-            add(displayName)
-            nickname?.let(::add)
-            addAll(phoneNumbers.map { it.value })
-            addAll(emails.map { it.value })
-            addAll(groupNames)
+            add(contact.displayName)
+            contact.nickname?.let(::add)
+            contact.phoneNumbers.mapTo(this) { it.value }
+            contact.emails.mapTo(this) { it.value }
+            contact.groupIds.mapNotNullTo(this) { groupsById[it]?.name }
         }
-    )
+    }
 }
 
-private fun Group.searchIndex(members: List<Contact>): List<String> {
-    return buildSearchIndex(
+internal fun groupSearchIndex(groups: List<Group>, contacts: List<Contact>): SearchIndex<Group> {
+    val members by lazy {
+        buildMap<Int, MutableList<Contact>> {
+            contacts.forEach { contact ->
+                contact.groupIds.forEach { id -> getOrPut(id) { mutableListOf() }.add(contact) }
+            }
+        }
+    }
+    return SearchIndex(groups) { group ->
         buildList {
-            add(name)
-            members.forEach { contact ->
+            add(group.name)
+            members[group.id]?.forEach { contact ->
                 add(contact.displayName)
                 contact.nickname?.let(::add)
             }
         }
-    )
-}
-
-private fun List<String>.matchesAll(searchTerms: List<String>): Boolean {
-    return searchTerms.all { searchTerm ->
-        any { indexedValue -> indexedValue.contains(searchTerm) }
     }
 }
 
-private fun buildSearchIndex(values: List<String>): List<String> {
-    return values.flatMap { value ->
-        val normalized = value.normalizeForSearch()
-        val compact = normalized.filterNot(Char::isWhitespace)
-        if (compact == normalized) {
-            listOf(normalized)
-        } else {
-            listOf(normalized, compact)
-        }
-    }
-}
+private val accents = Regex("\\p{Mn}+")
+private val separators = Regex("[^\\p{L}\\p{Nd}]+")
 
-private fun String.searchTerms(): List<String> {
-    return normalizeForSearch()
-        .split(Regex("\\s+"))
-        .filter(String::isNotBlank)
-}
-
-private fun String.normalizeForSearch(): String {
-    val withoutAccents = Normalizer.normalize(this, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
-    return withoutAccents
-        .lowercase(Locale.ROOT)
-        .map { character ->
-            when {
-                character.isLetterOrDigit() -> character
-                character.isWhitespace() -> ' '
-                else -> ' '
-            }
-        }
-        .joinToString(separator = "")
-        .trim()
-        .replace(Regex("\\s+"), " ")
-}
+private fun String.normalizeForSearch(): String = Normalizer.normalize(this, Normalizer.Form.NFD)
+    .lowercase()
+    .replace("ß", "ss")
+    .replace(accents, "")
+    .replace(separators, " ")
+    .trim()

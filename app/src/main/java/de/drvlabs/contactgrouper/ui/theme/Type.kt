@@ -5,27 +5,9 @@ import androidx.compose.ui.text.font.FontFamily
 
 import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.text.googlefonts.Font
-import de.drvlabs.contactgrouper.R
 
-val provider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs
-)
-
-val bodyFontFamily = FontFamily(
-    Font(
-        googleFont = GoogleFont("Inter"),
-        fontProvider = provider,
-    )
-)
-
-val displayFontFamily = FontFamily(
-    Font(
-        googleFont = GoogleFont("JetBrains Mono"),
-        fontProvider = provider,
-    )
-)
+val bodyFontFamily = FontFamily(Font(googleFont = GoogleFont("Inter")))
+val displayFontFamily = FontFamily(Font(googleFont = GoogleFont("JetBrains Mono")))
 
 // Default Material 3 typography values
 val baseline = Typography()

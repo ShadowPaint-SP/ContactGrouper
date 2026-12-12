@@ -8,8 +8,12 @@ import de.drvlabs.contactgrouper.AppErrorOrigin
 import de.drvlabs.contactgrouper.AppErrorReporter
 import de.drvlabs.contactgrouper.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
-import kotlin.random.Random
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class RoomGroupsRepository(
     private val database: GroupDatabase,
@@ -42,7 +46,7 @@ class RoomGroupsRepository(
 
     override suspend fun getGroup(groupId: Int): Group? = database.groupDao.getGroupById(groupId)
 
-    override suspend fun createLocalGroup(name: String, ringtoneUri: Uri?): GroupMutationResult {
+    override suspend fun createLocalGroup(name: String, ringtoneUri: Uri?, color: Color): GroupMutationResult {
         val trimmedName = name.trim()
         if (trimmedName.isBlank()) {
             return GroupMutationResult.InvalidRequest
@@ -52,11 +56,14 @@ class RoomGroupsRepository(
         }
 
         return runMutation {
+            if (database.groupDao.getAllGroups().first().any { it.name.equals(trimmedName, true) }) {
+                return@runMutation GroupMutationResult.DuplicateName
+            }
             database.groupDao.insertGroup(
                 Group(
                     name = trimmedName,
                     ringtoneUri = ringtoneUri,
-                    color = randomColor(),
+                    color = color,
                     syncSource = GroupSyncSource.LOCAL
                 )
             )
@@ -64,164 +71,104 @@ class RoomGroupsRepository(
         }
     }
 
-    override suspend fun assignContactsToGroups(
-        groupIds: List<Int>,
-        contactIds: List<Long>
-    ): GroupMutationResult {
-        return runMutation(GroupMutationAction.ASSIGN_CONTACTS) {
-            val distinctContactIds = contactIds.distinct()
-            val originalTargetGroups = groupIds
-                .distinct()
-                .mapNotNull { database.groupDao.getGroupById(it) }
-                .filter { it.isMembershipEditable }
-            if (originalTargetGroups.isEmpty() || distinctContactIds.isEmpty()) {
-                return@runMutation GroupMutationResult.InvalidRequest
-            }
+    private val mutationLock = Mutex()
 
-            val lookupCache = ContactAccountLookupCache()
-            var providerWriteFailed = false
-            val affectedContacts = mutableSetOf<Long>()
-            val targetGroups = originalTargetGroups.map { group ->
-                val mirrorOutcome = ensureMirrorForLocalGroup(group, distinctContactIds, lookupCache)
-                if (!mirrorOutcome.mirroredToDevice) {
-                    providerWriteFailed = true
+    override suspend fun editGroup(groupId: Int, name: String, color: Color): GroupMutationResult =
+        runMutation(GroupMutationAction.EDIT_GROUP) {
+            val group = database.groupDao.getGroupById(groupId) ?: return@runMutation GroupMutationResult.Conflict
+            val title = name.trim()
+            if (title != group.name) {
+                if (title.isEmpty() || group.isReadOnly) return@runMutation GroupMutationResult.InvalidRequest
+                if (isReservedSystemGroupName(title)) return@runMutation GroupMutationResult.ReservedSystemGroupName
+                if (database.groupDao.getAllGroups().first().any { it.id != groupId && it.name.equals(title, true) }) {
+                    return@runMutation GroupMutationResult.DuplicateName
                 }
-                affectedContacts += mirrorOutcome.additionalAffectedContactIds
-                mirrorOutcome.group
+                if (group.deviceGroupId != null &&
+                    !deviceGroupWriteGateway.renameGroup(group.deviceGroupId, group.name, title)
+                ) return@runMutation GroupMutationResult.ProviderWriteFailed(GroupMutationAction.EDIT_GROUP)
             }
-
-            database.withTransaction {
-                var timestamp = clock()
-                distinctContactIds.forEach { contactId ->
-                    targetGroups.forEach { group ->
-                        database.membershipDao.upsertMembership(
-                            GroupMembership(
-                                groupId = group.id,
-                                contactId = contactId,
-                                assignedAt = timestamp++,
-                                source = group.syncSource
-                            )
-                        )
-                        affectedContacts += contactId
-                    }
-                }
-            }
-
-            targetGroups.forEach { group ->
-                val deviceGroupId = group.deviceGroupId ?: return@forEach
-                distinctContactIds.forEach { contactId ->
-                    val synced = deviceGroupWriteGateway.addContactToGroup(
-                        contactId = contactId,
-                        group = group,
-                        cache = lookupCache
-                    )
-                    if (!synced && deviceGroupId == group.deviceGroupId) {
-                        providerWriteFailed = true
-                    }
-                }
-            }
-
-            if (!refreshRingtones(affectedContacts)) {
-                providerWriteFailed = true
-            }
-
-            if (providerWriteFailed) {
-                GroupMutationResult.ProviderWriteFailed(GroupMutationAction.ASSIGN_CONTACTS)
-            } else {
-                GroupMutationResult.Success
-            }
+            database.groupDao.updateGroup(group.copy(name = title, color = color))
+            GroupMutationResult.Success
         }
+
+    private suspend fun memberships(ids: Set<Long>) =
+        ids.queryInBatches(database.membershipDao::getMembershipsForContacts)
+
+    private suspend fun groups(ids: Set<Int>) =
+        ids.queryInBatches(database.groupDao::getGroupsByIds).associateBy(Group::id)
+
+    override suspend fun changeMemberships(edit: MembershipEdit): MembershipResult {
+        var undo: MembershipDelta? = null
+        val result = runMutation(GroupMutationAction.SET_CONTACT_GROUPS) {
+            val rows = memberships(edit.contacts)
+            val ids = when (edit) {
+                is MembershipEdit.Bulk -> edit.changes.keys
+                is MembershipEdit.Replace -> edit.selected + rows.map(GroupMembership::groupId)
+            }
+            val targets = groups(ids)
+            if (edit is MembershipEdit.Bulk && ids.any { targets[it]?.isMembershipEditable != true }) {
+                return@runMutation GroupMutationResult.Conflict
+            }
+            val cache = ContactAccountLookupCache()
+            val plan = edit.plan(rows, targets, clock())
+            val mirrors = plan.added.groupBy(GroupMembership::groupId).mapValues { (id, additions) ->
+                ensureMirrorForLocalGroup(targets.getValue(id), additions.map(GroupMembership::contactId), cache)
+            }
+            // Mirroring may merge a local group into an existing device group.
+            val resolved = targets.map { (id, group) -> mirrors[id]?.group ?: group }.associateBy(Group::id)
+            val delta = if (mirrors.any { (id, mirror) -> id != mirror.group.id }) {
+                val selected = plan.added.map { mirrors.getValue(it.groupId).group.id }.toSet()
+                val updated = when (edit) {
+                    is MembershipEdit.Replace -> edit.copy(selected = edit.selected + selected)
+                    is MembershipEdit.Bulk -> edit.copy(changes = edit.changes + selected.associateWith { true })
+                }
+                updated.plan(memberships(edit.contacts), resolved, clock())
+            } else plan
+            val extra = mirrors.values.flatMap { it.additionalAffectedContactIds }.toSet()
+            val synced = applyMemberships(delta, resolved, cache, extra) { undo = delta }
+            if (synced && mirrors.values.all { it.mirroredToDevice }) GroupMutationResult.Success
+            else GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SET_CONTACT_GROUPS)
+        }
+        return MembershipResult(result, undo)
     }
 
-    override suspend fun setContactGroups(
-        contactId: Long,
-        groupIds: List<Int>
-    ): GroupMutationResult {
-        return runMutation(GroupMutationAction.SET_CONTACT_GROUPS) {
-            val selectedGroupIds = groupIds.distinct().toSet()
-            val currentMemberships = database.membershipDao.getMembershipsForContact(contactId)
-            val relevantGroupIds = (currentMemberships.map(GroupMembership::groupId) + selectedGroupIds)
-                .distinct()
-            val groupsById = if (relevantGroupIds.isEmpty()) {
-                emptyMap()
-            } else {
-                database.groupDao.getGroupsByIds(relevantGroupIds).associateBy(Group::id)
-            }
-            val updatePlan = planEditableMembershipUpdate(
-                currentMemberships = currentMemberships,
-                groupsById = groupsById,
-                selectedGroupIds = selectedGroupIds
-            )
-
-            if (updatePlan.groupIdsToAdd.isEmpty() && updatePlan.membershipsToRemove.isEmpty()) {
-                return@runMutation GroupMutationResult.Success
-            }
-
-            val lookupCache = ContactAccountLookupCache()
-            var providerWriteFailed = false
-            val affectedContacts = mutableSetOf<Long>()
-            val groupsToAdd = updatePlan.groupIdsToAdd.mapNotNull { groupId ->
-                groupsById[groupId]
-            }.map { group ->
-                val mirrorOutcome = ensureMirrorForLocalGroup(group, listOf(contactId), lookupCache)
-                if (!mirrorOutcome.mirroredToDevice) {
-                    providerWriteFailed = true
-                }
-                affectedContacts += mirrorOutcome.additionalAffectedContactIds
-                mirrorOutcome.group
-            }
-
-            database.withTransaction {
-                var timestamp = clock()
-                groupsToAdd.forEach { group ->
-                    database.membershipDao.upsertMembership(
-                        GroupMembership(
-                            groupId = group.id,
-                            contactId = contactId,
-                            assignedAt = timestamp++,
-                            source = group.syncSource
-                        )
-                    )
-                }
-
-                updatePlan.membershipsToRemove.forEach { membership ->
-                    database.membershipDao.deleteMembership(membership.groupId, membership.contactId)
-                }
-            }
-
-            groupsToAdd.forEach { group ->
-                val deviceGroupId = group.deviceGroupId ?: return@forEach
-                val synced = deviceGroupWriteGateway.addContactToGroup(
-                    contactId = contactId,
-                    group = group,
-                    cache = lookupCache
-                )
-                if (!synced && deviceGroupId == group.deviceGroupId) {
-                    providerWriteFailed = true
-                }
-            }
-
-            updatePlan.membershipsToRemove.forEach { membership ->
-                val group = groupsById[membership.groupId] ?: return@forEach
-                val deviceGroupId = group.deviceGroupId ?: return@forEach
-                if (!deviceGroupWriteGateway.removeContactFromGroup(contactId, deviceGroupId)) {
-                    providerWriteFailed = true
-                }
-            }
-
-            if (!refreshRingtones(setOf(contactId))) {
-                providerWriteFailed = true
-            }
-            if (!refreshRingtones(affectedContacts)) {
-                providerWriteFailed = true
-            }
-
-            if (providerWriteFailed) {
-                GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SET_CONTACT_GROUPS)
-            } else {
-                GroupMutationResult.Success
-            }
+    override suspend fun undoMemberships(delta: MembershipDelta): GroupMutationResult =
+        runMutation(GroupMutationAction.SET_CONTACT_GROUPS) {
+            val inverse = delta.inverseIfCurrent(memberships(delta.contacts))
+                ?: return@runMutation GroupMutationResult.Conflict
+            val ids = (delta.added + delta.removed).map { it.groupId }.toSet()
+            val targets = groups(ids)
+            if (ids.any { targets[it]?.isMembershipEditable != true }) return@runMutation GroupMutationResult.Conflict
+            if (applyMemberships(inverse, targets, ContactAccountLookupCache())) GroupMutationResult.Success
+            else GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SET_CONTACT_GROUPS)
         }
+
+    private suspend fun applyMemberships(
+        delta: MembershipDelta,
+        groups: Map<Int, Group>,
+        cache: ContactAccountLookupCache,
+        extra: Set<Long> = emptySet(),
+        onCommitted: () -> Unit = {}
+    ): Boolean {
+        if (delta.contacts.isNotEmpty()) {
+            database.withTransaction {
+                database.membershipDao.upsertMemberships(delta.added)
+                for (row in delta.removed) database.membershipDao.deleteMembership(row.groupId, row.contactId)
+            }
+            onCommitted()
+        }
+        var synced = true
+        for (row in delta.added) {
+            val group = groups.getValue(row.groupId)
+            if (group.deviceGroupId != null &&
+                !deviceGroupWriteGateway.addContactToGroup(row.contactId, group, cache)
+            ) synced = false
+        }
+        for (row in delta.removed) {
+            val deviceId = groups.getValue(row.groupId).deviceGroupId ?: continue
+            if (!deviceGroupWriteGateway.removeContactFromGroup(row.contactId, deviceId)) synced = false
+        }
+        return refreshRingtones(delta.contacts + extra) && synced
     }
 
     override suspend fun removeContactFromGroup(
@@ -456,64 +403,43 @@ class RoomGroupsRepository(
             return null
         }
 
-        val distinctContactIds = contactIds.toList()
-        val membershipsByContact = database.membershipDao
-            .getMembershipsForContacts(distinctContactIds)
-            .groupBy { it.contactId }
-        val groupIds = membershipsByContact.values
-            .flatten()
-            .map(GroupMembership::groupId)
-            .distinct()
-        val groupsById = if (groupIds.isEmpty()) {
-            emptyMap()
-        } else {
-            database.groupDao
-                .getGroupsByIds(groupIds)
-                .associateBy { it.id }
-        }
-        val existingStatesByContact = database.contactRingtoneStateDao
-            .getByContactIds(distinctContactIds)
-            .associateBy { it.contactId }
-
+        val data = loadRingtoneData(contactIds)
         return DeviceSyncRingtonePreview.calculate(
             contactIds = contactIds,
-            membershipsByContact = membershipsByContact,
-            groupsById = groupsById,
-            existingStatesByContact = existingStatesByContact
+            membershipsByContact = data.membershipsByContact,
+            groupsById = data.groupsById,
+            existingStatesByContact = data.statesByContact
+        )
+    }
+
+    private data class RingtoneData(
+        val membershipsByContact: Map<Long, List<GroupMembership>>,
+        val groupsById: Map<Int, Group>,
+        val statesByContact: Map<Long, ContactRingtoneState>
+    )
+
+    private suspend fun loadRingtoneData(contactIds: Set<Long>): RingtoneData {
+        val memberships = contactIds.queryInBatches(database.membershipDao::getMembershipsForContacts)
+        val groups = memberships.map(GroupMembership::groupId).distinct()
+            .queryInBatches(database.groupDao::getGroupsByIds)
+        val states = contactIds.queryInBatches(database.contactRingtoneStateDao::getByContactIds)
+        return RingtoneData(
+            memberships.groupBy(GroupMembership::contactId),
+            groups.associateBy(Group::id),
+            states.associateBy(ContactRingtoneState::contactId)
         )
     }
 
     private suspend fun refreshRingtones(contactIds: Set<Long>): Boolean {
-        if (contactIds.isEmpty()) {
-            return true
-        }
-
-        val distinctContactIds = contactIds.toList().distinct()
-        val membershipsByContact = database.membershipDao
-            .getMembershipsForContacts(distinctContactIds)
-            .groupBy { it.contactId }
-        val groupIds = membershipsByContact.values
-            .flatten()
-            .map(GroupMembership::groupId)
-            .distinct()
-        val groupsById = if (groupIds.isEmpty()) {
-            emptyMap()
-        } else {
-            database.groupDao
-                .getGroupsByIds(groupIds)
-                .associateBy { it.id }
-        }
-        val existingStatesByContact = database.contactRingtoneStateDao
-            .getByContactIds(distinctContactIds)
-            .associateBy { it.contactId }
-
+        if (contactIds.isEmpty()) return true
+        val data = loadRingtoneData(contactIds)
         var allUpdatesSucceeded = true
-        distinctContactIds.forEach { contactId ->
+        contactIds.forEach { contactId ->
             val updated = refreshRingtone(
                 contactId = contactId,
-                memberships = membershipsByContact[contactId].orEmpty(),
-                groupsById = groupsById,
-                existingState = existingStatesByContact[contactId]
+                memberships = data.membershipsByContact[contactId].orEmpty(),
+                groupsById = data.groupsById,
+                existingState = data.statesByContact[contactId]
             )
             allUpdatesSucceeded = allUpdatesSucceeded && updated
         }
@@ -548,36 +474,18 @@ class RoomGroupsRepository(
             return true
         }
 
-        val winnerRingtoneUri = winner.group.ringtoneUri?.toString()
-        val baseline = if (existingState?.lastAppliedGroupId == null) {
-            ringtoneGateway.getCurrentRingtone(contactId)
-        } else {
-            existingState.baselineRingtoneUri
-        }
-
-        if (
-            existingState?.lastAppliedGroupId != winner.group.id ||
-            existingState.lastAppliedRingtoneUri != winnerRingtoneUri
+        val winnerRingtoneUri = checkNotNull(winner.group.ringtoneUri).toString()
+        if (existingState?.lastAppliedGroupId == winner.group.id &&
+            existingState.lastAppliedRingtoneUri == winnerRingtoneUri
         ) {
-            val applied = ringtoneGateway.applyRingtone(contactId, winnerRingtoneUri)
-            if (!applied) {
-                return false
-            }
+            return true
         }
 
-        stateDao.upsert(
-            ContactRingtoneState(
-                contactId = contactId,
-                baselineRingtoneUri = baseline,
-                lastAppliedGroupId = winner.group.id,
-                lastAppliedRingtoneUri = winnerRingtoneUri
-            )
-        )
+        val newState = ringtoneGateway.applyGroupRingtone(
+            contactId, winner.group.id, winnerRingtoneUri, existingState
+        ) ?: return false
+        stateDao.upsert(newState)
         return true
-    }
-
-    private fun randomColor(): Color {
-        return Color(Random.nextLong(0xFFFFFF)).copy(alpha = 0.5f)
     }
 
     private fun colorForDeviceGroup(deviceGroupId: Long): Color {
@@ -662,7 +570,7 @@ class RoomGroupsRepository(
         block: suspend () -> GroupMutationResult
     ): GroupMutationResult {
         return try {
-            block()
+            withContext(Dispatchers.IO) { mutationLock.withLock { block() } }
         } catch (throwable: Throwable) {
             when (throwable) {
                 is CancellationException -> throw throwable
@@ -702,3 +610,8 @@ class RoomGroupsRepository(
         )
     }
 }
+
+// Older Android SQLite builds limit statements to 999 bound parameters.
+internal suspend fun <Id, Row> Collection<Id>.queryInBatches(
+    query: suspend (List<Id>) -> List<Row>
+): List<Row> = chunked(999).flatMap { query(it) }

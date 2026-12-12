@@ -8,11 +8,13 @@ Contact Grouper is an Android app for organizing device contacts into groups and
 
 ## Features
 
-- Browse and search contacts and contact groups.
+- Search contacts and groups, or filter contacts without a group.
 - Create local groups or import groups already stored on the device.
-- Assign one or more contacts to multiple groups at once.
+- Rename groups and choose their colors. Names sync to linked groups in Android Contacts. Colors stay in Contact Grouper.
+- Add members from a group or assign multiple contacts from the contacts list.
+- Undo membership changes from either bulk action, including the original ringtone order.
 - Add or remove group memberships from a contact's detail screen.
-- Assign a ringtone to a group and apply it to its members.
+- Preview a ringtone for up to five seconds before applying it to a group.
 - Sync device-group changes manually or automatically.
 - Use English or German UI text.
 
@@ -28,7 +30,7 @@ See the [privacy policy](docs/privacy-policy.md) for details.
 
 - Android 10 (API 29) or newer
 - JDK 17 for local development
-- Android SDK 36
+- Android SDK 37.2
 
 ## Build and test
 
@@ -53,6 +55,12 @@ Instrumentation tests require a connected device or emulator:
 ```
 
 GitHub Actions runs unit tests, lint, and a debug build for pushes and pull requests targeting `main`.
+
+## Google Play screenshots
+
+Run `./scripts/play/screenshots.sh` to regenerate the English and German phone and tablet PNGs.
+The [screenshot guide](docs/play/README.md) includes previews, fixture details and suggested alt text.
+The renderer runs on the JVM without an emulator.
 
 ## Release builds
 

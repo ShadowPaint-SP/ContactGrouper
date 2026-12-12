@@ -90,8 +90,10 @@ class DeviceGroupSyncManager(
         syncJob?.cancel()
         syncJob = null
         observer?.let {
-            runCatching {
+            try {
                 unregisterObserver(it)
+            } catch (e: RuntimeException) {
+                GroupSyncDiagnostics.reportFailure("unregisterObserver", e)
             }
         }
         observer = null

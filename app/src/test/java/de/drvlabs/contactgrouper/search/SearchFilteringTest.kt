@@ -16,11 +16,7 @@ class SearchFilteringTest {
             contact(id = 2L, displayName = "Jordan Lee")
         )
 
-        val filtered = filterContactsBySearchQuery(
-            contacts = contacts,
-            groups = emptyList(),
-            query = "   "
-        )
+        val filtered = contactSearchIndex(contacts, emptyList()).filter("   ")
 
         assertEquals(contacts, filtered)
     }
@@ -47,19 +43,19 @@ class SearchFilteringTest {
                 groupIds = listOf(work.id)
             )
         )
-        val groups = listOf(family, work)
+        val index = contactSearchIndex(contacts, listOf(family, work))
 
-        assertEquals(listOf(1L), filterContactsBySearchQuery(contacts, groups, "alex").contactIds())
-        assertEquals(listOf(1L), filterContactsBySearchQuery(contacts, groups, "ak").contactIds())
+        assertEquals(listOf(1L), index.filter("alex").contactIds())
+        assertEquals(listOf(1L), index.filter("ak").contactIds())
         assertEquals(
             listOf(1L),
-            filterContactsBySearchQuery(contacts, groups, "5550102222").contactIds()
+            index.filter("5550102222").contactIds()
         )
         assertEquals(
             listOf(1L),
-            filterContactsBySearchQuery(contacts, groups, "alex@example").contactIds()
+            index.filter("alex@example").contactIds()
         )
-        assertEquals(listOf(1L), filterContactsBySearchQuery(contacts, groups, "family").contactIds())
+        assertEquals(listOf(1L), index.filter("family").contactIds())
     }
 
     @Test
@@ -70,11 +66,7 @@ class SearchFilteringTest {
             contact(id = 2L, displayName = "Alex Lee")
         )
 
-        val filtered = filterContactsBySearchQuery(
-            contacts = contacts,
-            groups = listOf(family),
-            query = "alex family"
-        )
+        val filtered = contactSearchIndex(contacts, listOf(family)).filter("alex family")
 
         assertEquals(listOf(1L), filtered.contactIds())
     }
@@ -86,11 +78,7 @@ class SearchFilteringTest {
             group(id = 2, name = "Work")
         )
 
-        val filtered = filterGroupsBySearchQuery(
-            groups = groups,
-            contacts = emptyList(),
-            query = ""
-        )
+        val filtered = groupSearchIndex(groups, emptyList()).filter("")
 
         assertEquals(groups, filtered)
     }
@@ -104,18 +92,27 @@ class SearchFilteringTest {
             contact(id = 10L, displayName = "Mia Wong", nickname = "Cycler", groupIds = listOf(cycling.id)),
             contact(id = 20L, displayName = "Jordan Lee", groupIds = listOf(work.id))
         )
-        val groups = listOf(family, work, cycling)
+        val index = groupSearchIndex(listOf(family, work, cycling), contacts)
 
-        assertEquals(listOf(work.id), filterGroupsBySearchQuery(groups, contacts, "work").groupIds())
+        assertEquals(listOf(work.id), index.filter("work").groupIds())
         assertEquals(
             listOf(work.id),
-            filterGroupsBySearchQuery(groups, contacts, "jordan").groupIds()
+            index.filter("jordan").groupIds()
         )
         assertEquals(
             listOf(cycling.id),
-            filterGroupsBySearchQuery(groups, contacts, "cycler").groupIds()
+            index.filter("cycler").groupIds()
         )
-        assertEquals(emptyList<Int>(), filterGroupsBySearchQuery(groups, contacts, "sam").groupIds())
+        assertEquals(emptyList<Int>(), index.filter("sam").groupIds())
+    }
+
+    @Test
+    fun `German names match without accents and with either spelling of sharp s`() {
+        val contacts = listOf(contact(1L, "Jörg Weiß"), contact(2L, "Martin Weiss"))
+        val index = contactSearchIndex(contacts, emptyList())
+
+        assertEquals(listOf(1L), index.filter("jorg weiss").contactIds())
+        assertEquals(listOf(1L, 2L), index.filter("Weiß").contactIds())
     }
 
     private fun contact(

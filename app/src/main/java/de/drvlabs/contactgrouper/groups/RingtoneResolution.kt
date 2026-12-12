@@ -16,24 +16,22 @@ object RingtoneResolution {
         memberships: List<GroupMembership>,
         hasRingtone: (groupId: Int) -> Boolean
     ): Int? {
-        return memberships
-            .sortedByDescending { it.assignedAt }
-            .firstOrNull { membership -> hasRingtone(membership.groupId) }
-            ?.groupId
+        return newestEligible(memberships, hasRingtone)?.groupId
     }
+
+    private fun newestEligible(
+        memberships: List<GroupMembership>,
+        hasRingtone: (Int) -> Boolean
+    ): GroupMembership? = memberships.asSequence()
+        .filter { hasRingtone(it.groupId) }
+        .maxByOrNull(GroupMembership::assignedAt)
 
     fun resolveWinningMembership(
         groupsById: Map<Int, Group>,
         memberships: List<GroupMembership>
     ): EffectiveGroupMembership? {
-        val winnerGroupId = resolveWinningMembershipId(memberships) { groupId ->
-            groupsById[groupId]?.ringtoneUri != null
-        } ?: return null
-        val winner = memberships
-            .sortedByDescending { it.assignedAt }
-            .firstOrNull { it.groupId == winnerGroupId }
+        val winner = newestEligible(memberships) { groupsById[it]?.ringtoneUri != null }
             ?: return null
-
         val winnerGroup = groupsById[winner.groupId] ?: return null
         return EffectiveGroupMembership(
             group = winnerGroup,
