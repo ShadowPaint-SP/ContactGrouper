@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.drvlabs.contactgrouper.R
 
@@ -32,7 +33,7 @@ fun SearchTextField(
             .fillMaxWidth()
             .heightIn(min = 62.dp),
         shape = RoundedCornerShape(20.dp),
-        label = { Text(label) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = {
             Icon(
                 imageVector = Icons.Default.Search,

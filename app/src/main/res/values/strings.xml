@@ -184,7 +184,12 @@
     <string name="no_more_members">No more contacts to add.</string>
     <string name="undo">Undo</string>
     <string name="members_updated">Group memberships updated</string>
-    <string name="ungrouped">Ungrouped (%1$d)</string>
+    <string name="filter_contacts">Filter contacts</string>
+    <string name="filter_all">All contacts</string>
+    <string name="filter_grouped">Grouped</string>
+    <string name="ungrouped">Ungrouped</string>
+    <string name="search_in_group">Search in %1$s</string>
+    <string name="contacts_filter_empty">No contacts match this filter.</string>
     <string name="all_grouped">All contacts belong to a group.</string>
     <string name="clear_tone">Remove this group’s ringtone? Another group’s ringtone may take over.</string>
     <string name="play_preview">Preview ringtone</string>

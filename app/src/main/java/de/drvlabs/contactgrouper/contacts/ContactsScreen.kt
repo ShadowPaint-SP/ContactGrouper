@@ -74,7 +74,6 @@ import de.drvlabs.contactgrouper.groups.isSuccess
 import de.drvlabs.contactgrouper.search.SearchTextField
 import de.drvlabs.contactgrouper.search.contactSearchIndex
 import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
-import androidx.compose.material3.FilterChip
 import de.drvlabs.contactgrouper.groups.MembershipEdit
 import kotlinx.coroutines.launch
 
@@ -97,11 +96,13 @@ fun ContactsMainScreen(
     val searchIndex = remember(state.contacts, groups) {
         contactSearchIndex(state.contacts, groups)
     }
-    var ungrouped by rememberSaveable { mutableStateOf(false) }
-    val ungroupedCount = remember(state.contacts) { state.contacts.count { it.groupIds.isEmpty() } }
-    val filteredContacts = remember(searchIndex, searchQuery, ungrouped) {
+    var filter by rememberSaveable { mutableStateOf<ContactFilter>(ContactFilter.All) }
+    val activeFilter = filter.takeUnless { selected ->
+        selected is ContactFilter.InGroup && groups.none { it.id == selected.id }
+    } ?: ContactFilter.All
+    val filteredContacts = remember(searchIndex, searchQuery, activeFilter) {
         val matches = searchIndex.filter(searchQuery)
-        if (ungrouped) matches.filter { it.groupIds.isEmpty() } else matches
+        if (activeFilter == ContactFilter.All) matches else matches.filter(activeFilter::matches)
     }
 
     BackHandler(enabled = isInSelectionMode) {
@@ -121,20 +122,18 @@ fun ContactsMainScreen(
         Column(
             modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()
         ) {
-            SearchTextField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                label = stringResource(R.string.contacts_search_label),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-
-            if (state.contacts.isNotEmpty()) {
-                FilterChip(
-                    selected = ungrouped,
-                    onClick = { ungrouped = !ungrouped },
-                    label = { Text(stringResource(R.string.ungrouped, ungroupedCount)) },
-                    modifier = Modifier.padding(horizontal = 16.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SearchTextField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    label = activeFilter.searchLabel(groups),
+                    modifier = Modifier.weight(1f)
                 )
+                ContactFilterButton(activeFilter, state.contacts, groups) { filter = it }
             }
             when {
                 state.contacts.isEmpty() -> {
@@ -145,8 +144,11 @@ fun ContactsMainScreen(
                 }
                 filteredContacts.isEmpty() -> {
                     ContactsEmptyMessage(
-                        messageResId = if (ungrouped && ungroupedCount == 0) R.string.all_grouped
-                            else R.string.contacts_search_empty,
+                        messageResId = when {
+                            searchQuery.isNotBlank() -> R.string.contacts_search_empty
+                            activeFilter == ContactFilter.Ungrouped -> R.string.all_grouped
+                            else -> R.string.contacts_filter_empty
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }

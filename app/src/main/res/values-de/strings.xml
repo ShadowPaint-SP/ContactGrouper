@@ -184,7 +184,12 @@
     <string name="no_more_members">Keine weiteren Kontakte zum Hinzufügen.</string>
     <string name="undo">Rückgängig</string>
     <string name="members_updated">Gruppenzuordnung geändert</string>
-    <string name="ungrouped">Ohne Gruppe (%1$d)</string>
+    <string name="filter_contacts">Kontakte filtern</string>
+    <string name="filter_all">Alle Kontakte</string>
+    <string name="filter_grouped">Mit Gruppe</string>
+    <string name="ungrouped">Ohne Gruppe</string>
+    <string name="search_in_group">In %1$s suchen</string>
+    <string name="contacts_filter_empty">Keine Kontakte passen zu diesem Filter.</string>
     <string name="all_grouped">Alle Kontakte sind einer Gruppe zugeordnet.</string>
     <string name="clear_tone">Klingelton dieser Gruppe entfernen? Eventuell gilt danach der Klingelton einer anderen Gruppe.</string>
     <string name="play_preview">Klingelton anhören</string>
