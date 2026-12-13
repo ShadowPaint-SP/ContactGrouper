@@ -444,6 +444,7 @@ fun GroupCard(
 fun AddGroupScreen(
     navController: NavController,
     state: AddGroupState,
+    groups: List<Group>,
     onColorChange: (Color) -> Unit,
     onNameChange: (String) -> Unit,
     onRingtoneSelected: (Uri?) -> Unit,
@@ -529,7 +530,7 @@ fun AddGroupScreen(
                     singleLine = true
                 )
 
-                GroupColors(state.color, onColorChange)
+                GroupColors(state.color, groups, onColorChange)
                 Button(onClick = pickRingtone) {
                     Text(
                         if (state.ringtoneUri == null) {
@@ -599,7 +600,7 @@ fun GroupDetailScreen(
         confirming = true
     }
     if (group != null) {
-        if (editing) EditGroupDialog(group, { editing = false }, onEdit)
+        if (editing) EditGroupDialog(group, groupState.groups, { editing = false }, onEdit)
         if (adding && group.isMembershipEditable) {
             AddMembersScreen(group, allContacts, groupState.groups, { adding = false }, onAddMembers)
             return

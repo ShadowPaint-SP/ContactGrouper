@@ -396,6 +396,7 @@ private fun MainActivityContent(
                         AddGroupScreen(
                             navController = navController,
                             state = addGroupState,
+                            groups = groupState.groups,
                             onColorChange = addGroupViewModel::setColor,
                             onNameChange = addGroupViewModel::setGroupName,
                             onRingtoneSelected = addGroupViewModel::setRingtoneUri,

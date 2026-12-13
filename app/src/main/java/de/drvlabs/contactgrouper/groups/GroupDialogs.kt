@@ -4,18 +4,13 @@ import androidx.activity.compose.BackHandler
 import android.media.RingtoneManager
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -28,8 +23,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -37,42 +30,11 @@ import de.drvlabs.contactgrouper.R
 import de.drvlabs.contactgrouper.contacts.Contact
 import de.drvlabs.contactgrouper.search.SearchTextField
 import de.drvlabs.contactgrouper.search.contactSearchIndex
-import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
-import de.drvlabs.contactgrouper.ui.theme.visibleGroupColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal val defaultGroupColor = Color(0xFFA8C9FF)
-private val palette = listOf(
-    defaultGroupColor to R.string.sky,
-    Color(0xFFCAB6FF) to R.string.lilac,
-    Color(0xFFFFB4CA) to R.string.rose,
-    Color(0xFFFFC499) to R.string.peach,
-    Color(0xFFF9DF87) to R.string.honey,
-    Color(0xFF91DEBF) to R.string.mint
-)
-
-@Composable
-internal fun GroupColors(selected: Color, choose: (Color) -> Unit) {
-    Text(stringResource(R.string.group_color), style = MaterialTheme.typography.labelLarge)
-    FlowRow(Modifier.selectableGroup()) {
-        for ((color, label) in palette) {
-            val name = stringResource(label)
-            val fill = remember(color) { visibleGroupColor(color) }
-            Box(
-                Modifier.size(48.dp).semantics { contentDescription = name }
-                    .selectable(selected == color, role = Role.RadioButton) { choose(color) }
-                    .padding(5.dp).background(fill, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (selected == color) Icon(Icons.Default.Check, null, tint = readableContentColorFor(fill))
-            }
-        }
-    }
-}
 
 @Composable
 private fun SaveDialog(
@@ -117,6 +79,7 @@ private fun SaveDialog(
 @Composable
 internal fun EditGroupDialog(
     group: Group,
+    groups: List<Group>,
     dismiss: () -> Unit,
     save: suspend (String, Color) -> GroupMutationResult
 ) {
@@ -131,7 +94,7 @@ internal fun EditGroupDialog(
             OutlinedTextField(name, { name = it }, enabled = !group.isReadOnly, singleLine = true,
                 label = { Text(stringResource(R.string.groups_name_label)) })
             if (group.deviceGroupId != null && !group.isReadOnly) Text(stringResource(R.string.rename_device))
-            GroupColors(Color(color)) { color = it.toArgb() }
+            GroupColors(Color(color), groups) { color = it.toArgb() }
         }
     }
 }

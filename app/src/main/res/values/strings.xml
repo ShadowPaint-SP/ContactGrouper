@@ -170,6 +170,9 @@
     <string name="mutation_delete_group_provider_failed">Deleting the group from device contacts failed.</string>
     <string name="mutation_sync_device_groups_provider_failed">Syncing device contact groups failed.</string>
     <string name="edit_group">Edit group</string>
+    <string name="add_color">Add color</string>
+    <string name="edit_color">Edit color</string>
+    <string name="color_hue">Hue</string>
     <string name="group_color">Group color</string>
     <string name="sky">Sky blue</string>
     <string name="lilac">Lilac</string>
