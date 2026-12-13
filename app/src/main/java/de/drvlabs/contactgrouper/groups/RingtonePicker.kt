@@ -44,19 +44,24 @@ internal fun rememberRingtonePicker(current: Uri?, onSelected: (Uri?) -> Unit): 
 }
 
 @Composable
-internal fun ringtoneTitle(uri: Uri): String = key(uri) {
-    val context = LocalContext.current
-    val fallback = stringResource(R.string.ringtone_unavailable)
-    val title by produceState<String?>(null, context) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                RingtoneManager.getRingtone(context, uri)?.getTitle(context) ?: fallback
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: RuntimeException) {
-                fallback
+internal fun ringtoneTitle(uri: Uri): String {
+    if (uri == android.provider.Settings.System.DEFAULT_RINGTONE_URI) {
+        return stringResource(R.string.default_phone_tone)
+    }
+    return key(uri) {
+        val context = LocalContext.current
+        val fallback = stringResource(R.string.ringtone_unavailable)
+        val title by produceState<String?>(null, context) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    RingtoneManager.getRingtone(context, uri)?.getTitle(context) ?: fallback
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: RuntimeException) {
+                    fallback
+                }
             }
         }
+        title ?: stringResource(R.string.group_ringtone)
     }
-    title ?: stringResource(R.string.group_ringtone)
 }

@@ -56,6 +56,16 @@ Instrumentation tests require a connected device or emulator:
 
 GitHub Actions runs unit tests, lint, and a debug build for pushes and pull requests targeting `main`.
 
+## Demo contacts on Android
+
+Install the debug APK on the emulator, then use its Device panel command to open the seeder.
+
+```bash
+agent-device open de.drvlabs.contactgrouper contactgrouper://seed-demo-contacts
+```
+
+Tap **Seed demo contacts**, then **Open Contact Grouper**. The fixtures live in Android Contacts, so both apps can see them. They include contacts with multiple group memberships and contacts without a group. Running the seeder again skips contacts it already added.
+
 ## Google Play screenshots
 
 Run `./scripts/play/screenshots.sh` to regenerate the English and German phone and tablet PNGs.

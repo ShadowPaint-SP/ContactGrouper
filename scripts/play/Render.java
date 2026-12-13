@@ -29,7 +29,7 @@ class Render {
                     var tablet = device.equals("tablet");
                     int width = tablet ? 2304 : 1080;
                     int height = tablet ? 1296 : 1920;
-                    if (screen.getWidth() != (tablet ? 2304 : 1170) || screen.getHeight() != (tablet ? 1296 : 2082)) {
+                    if (screen.getWidth() != (tablet ? 2304 : 1170) || screen.getHeight() != (tablet ? 1296 : 2601)) {
                         throw new IOException("Unexpected capture dimensions for " + input);
                     }
                     var output = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -55,7 +55,7 @@ class Render {
         g.setColor(new Color(panel.accent | 0x24000000, true));
         g.setStroke(new BasicStroke(6));
         for (int radius = 520; radius < 1150; radius += 46) {
-            g.drawOval(430 - radius, 1450 - radius, radius * 2, radius * 2);
+            g.drawOval(540 - radius, 1450 - radius, radius * 2, radius * 2);
         }
 
         String[] lines = headline.split("\\|");
@@ -65,13 +65,13 @@ class Render {
         g.setFont(font.deriveFont(size));
         for (int i = 0; i < lines.length; i++) {
             g.setColor(i == 1 ? accent : panel.scene.equals("ringtone") ? Color.WHITE : new Color(0x152039));
-            g.drawString(lines[i], (1080 - g.getFontMetrics().stringWidth(lines[i])) / 2f, 207 + (i - 0.5f) * size);
+            g.drawString(lines[i], (1080 - g.getFontMetrics().stringWidth(lines[i])) / 2f, 193 + (i - 0.5f) * size);
         }
 
-        int width = 848;
+        int width = 688;
         int height = Math.round(width * screen.getHeight() / (float) screen.getWidth());
         int x = (1080 - width) / 2;
-        int y = 352;
+        int y = 330;
         for (int i = 32; i > 0; i--) {
             g.setColor(new Color(15, 25, 55, 2));
             g.fillRoundRect(x - i, y + 16 - i, width + 2 * i, height + 2 * i, 96 + 2 * i, 96 + 2 * i);

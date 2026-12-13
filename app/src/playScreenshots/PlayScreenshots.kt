@@ -45,10 +45,10 @@ import org.robolectric.annotation.GraphicsMode
 class PlayScreenshots {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test @Config(qualifiers = "en-rUS-w390dp-h694dp-xxhdpi")
+    @Test @Config(qualifiers = "en-rUS-w390dp-h867dp-xxhdpi")
     fun englishPhone() = capture("en-US", "phone")
 
-    @Test @Config(qualifiers = "de-rDE-w390dp-h694dp-xxhdpi")
+    @Test @Config(qualifiers = "de-rDE-w390dp-h867dp-xxhdpi")
     fun germanPhone() = capture("de-DE", "phone")
 
     @Test @Config(qualifiers = "en-rUS-sw648dp-w1152dp-h648dp-land-xhdpi")
@@ -65,12 +65,11 @@ class PlayScreenshots {
             else -> listOf("Family", "Friends", "Hiking", "Orchestra", "Work", "Yoga")
         }
         val colors = listOf(0xFFABC7FF, 0xFFFFC7AE, 0xFFA8E0C8, 0xFFDFC3FA, 0xFFFFDF87, 0xFFFFBED8)
-        val visibleNames = if (device == "phone") names.dropLast(1) else names
-        val groups = GroupsListState(visibleNames.mapIndexed { i, name ->
-            Group(i, name, Color(colors[i]), if (i in listOf(1, 4)) Settings.System.DEFAULT_RINGTONE_URI else null)
+        val groups = GroupsListState(names.mapIndexed { i, name ->
+            Group(i, name, Color(colors[i]), if (i in listOf(0, 1, 4)) Settings.System.DEFAULT_RINGTONE_URI else null)
         }.sortedBy { it.name })
         val members = listOf(
-            "Ada Keller" to listOf(1, 2), "Alex Weber" to listOf(0), "Amira Santos" to listOf(4, 1),
+            "Ada Keller" to listOf(1, 2), "Alex Weber" to listOf(0), "Amira Santos" to listOf(4, 1, 5, 2),
             "Ben Weber" to listOf(0, 2), "Clara Fischer" to listOf(3, 1), "David Park" to listOf(4, 5),
             "Elena Weber" to listOf(0), "Felix Chen" to listOf(1, 2), "Ida Novak" to listOf(3, 4),
             "Jonas Weber" to listOf(0, 3), "Lina Park" to listOf(4, 5), "Mika Bauer" to listOf(2),
@@ -83,7 +82,7 @@ class PlayScreenshots {
             },
             groups = groups.groups,
             memberships = members.flatMapIndexed { i, (_, ids) ->
-                ids.filter { it in visibleNames.indices }.mapIndexed { rank, id ->
+                ids.mapIndexed { rank, id ->
                     GroupMembership(id, i.toLong(), assignedAt = 100L - rank)
                 }
             }

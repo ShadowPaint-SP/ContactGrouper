@@ -1,12 +1,12 @@
 # Google Play screenshots
 
-The first panel shows where to assign a group ringtone. The next three show the group list, bulk assignment and search. Each image uses the app's Compose screens with fictional contacts.
+The first panel shows how to preview and change a group ringtone. The next three show the group list, bulk assignment and search. Each image uses the app's Compose screens with fictional contacts.
 
 ## Phone previews
 
 | Ringtone | Groups | Selection | Search |
 | --- | --- | --- | --- |
-| ![Assign a ringtone to Family](en-US/phone/01-ringtone.png) | ![Groups and member counts](en-US/phone/02-groups.png) | ![Assign two contacts](en-US/phone/03-select.png) | ![Find members of Friends](en-US/phone/04-search.png) |
+| ![Preview the Family ringtone](en-US/phone/01-ringtone.png) | ![Groups and member counts](en-US/phone/02-groups.png) | ![Assign two contacts](en-US/phone/03-select.png) | ![Find members of Friends](en-US/phone/04-search.png) |
 | ![Klingelton für die Familie](de-DE/phone/01-ringtone.png) | ![Gruppen und Mitgliederzahlen](de-DE/phone/02-groups.png) | ![Zwei Kontakte zuordnen](de-DE/phone/03-select.png) | ![Mitglieder der Gruppe Freunde finden](de-DE/phone/04-search.png) |
 
 ## Regenerate
@@ -30,7 +30,7 @@ All exports are opaque RGB PNGs. Tablet images show the full landscape UI withou
 
 | Panel | English | Deutsch |
 | --- | --- | --- |
-| 01 | The Family group shows six members and a button to assign a ringtone. | Die Gruppe Familie zeigt sechs Mitglieder und eine Schaltfläche zum Zuweisen eines Klingeltons. |
+| 01 | The Family group shows six members and controls to preview and change its ringtone. | Die Gruppe Familie zeigt sechs Mitglieder und die Optionen zum Anhören und Ändern des Klingeltons. |
 | 02 | Color-coded groups show member counts. A music note marks groups with a ringtone. | Farbige Gruppen zeigen die Mitgliederzahl. Eine Musiknote kennzeichnet Gruppen mit Klingelton. |
 | 03 | Ada and Amira are selected so you can assign both to groups together. | Ada und Amira sind ausgewählt und lassen sich gemeinsam Gruppen zuordnen. |
 | 04 | Searching for Friends shows contacts in that group and their other memberships. | Die Suche nach Freunde zeigt die Kontakte dieser Gruppe und ihre weiteren Gruppen. |

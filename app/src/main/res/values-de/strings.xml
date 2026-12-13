@@ -114,10 +114,7 @@
     <string name="group_not_found">Gruppe nicht gefunden.</string>
     <string name="groups_delete_from_device">Gruppe vom Gerät löschen</string>
     <string name="groups_delete">Gruppe löschen</string>
-    <string name="group_imported_from_device">Aus Gerätekontakten importiert</string>
-    <string name="group_syncs_to_device">Synchronisiert mit Gerätekontakten</string>
     <string name="group_ringtone">Klingelton</string>
-    <string name="group_members">Mitglieder</string>
     <string name="group_no_contacts">Dieser Gruppe wurden noch keine Kontakte hinzugefügt.</string>
     <plurals name="group_member_count">
         <item quantity="one">%1$d Mitglied</item>
@@ -192,4 +189,7 @@
     <string name="clear_tone">Klingelton dieser Gruppe entfernen? Eventuell gilt danach der Klingelton einer anderen Gruppe.</string>
     <string name="play_preview">Klingelton anhören</string>
     <string name="stop_preview">Vorschau stoppen</string>
+    <string name="change_tone">Ändern</string>
+    <string name="search_members">Mitglieder suchen</string>
+    <string name="default_phone_tone">Systemstandard</string>
 </resources>

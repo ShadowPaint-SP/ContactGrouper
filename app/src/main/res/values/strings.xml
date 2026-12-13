@@ -114,10 +114,7 @@
     <string name="group_not_found">Group not found.</string>
     <string name="groups_delete_from_device">Delete Group From Device</string>
     <string name="groups_delete">Delete Group</string>
-    <string name="group_imported_from_device">Imported from device contacts</string>
-    <string name="group_syncs_to_device">Syncs to device contacts</string>
     <string name="group_ringtone">Ringtone</string>
-    <string name="group_members">Members</string>
     <string name="group_no_contacts">No contacts have been added to this group yet.</string>
     <plurals name="group_member_count">
         <item quantity="one">%1$d member</item>
@@ -192,4 +189,7 @@
     <string name="clear_tone">Remove this group’s ringtone? Another group’s ringtone may take over.</string>
     <string name="play_preview">Preview ringtone</string>
     <string name="stop_preview">Stop preview</string>
+    <string name="change_tone">Change</string>
+    <string name="search_members">Search members</string>
+    <string name="default_phone_tone">Phone default</string>
 </resources>

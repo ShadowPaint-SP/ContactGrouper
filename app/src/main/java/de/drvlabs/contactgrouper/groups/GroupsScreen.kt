@@ -8,6 +8,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.text.style.TextOverflow
+import de.drvlabs.contactgrouper.search.contactSearchIndex
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -78,8 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import de.drvlabs.contactgrouper.R
 import de.drvlabs.contactgrouper.Screen
-import de.drvlabs.contactgrouper.contacts.Contact
-import de.drvlabs.contactgrouper.contacts.ContactList
+import de.drvlabs.contactgrouper.contacts.ContactRow
 import de.drvlabs.contactgrouper.contacts.ContactsListState
 import de.drvlabs.contactgrouper.search.SearchTextField
 import de.drvlabs.contactgrouper.search.groupSearchIndex
@@ -575,6 +582,14 @@ fun GroupDetailScreen(
 ) {
     val group = groupState.groups.find { it.id == groupId }
     val allContacts = contactState.contacts
+    val members = remember(groupId, allContacts) { allContacts.filter { groupId in it.groupIds } }
+    var searching by rememberSaveable(groupId) { mutableStateOf(false) }
+    var query by rememberSaveable(groupId) { mutableStateOf("") }
+    fun closeSearch() {
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = searching) { closeSearch() }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -597,11 +612,15 @@ fun GroupDetailScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             TopAppBar(
-                title = { Text("") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                title = {
+                    Text(group?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { if (searching) closeSearch() else navController.popBackStack() }) {
                         Icon(
                             Icons.Default.ArrowBackIosNew,
                             contentDescription = stringResource(R.string.action_back)
@@ -610,6 +629,11 @@ fun GroupDetailScreen(
                 },
                 actions = {
                     if (group != null) {
+                        if (members.size > 10 || searching) {
+                            IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
+                                Icon(Icons.Default.Search, stringResource(R.string.search_members))
+                            }
+                        }
                         Box {
                             IconButton(onClick = { showMenu = true }) {
                                 Icon(
@@ -663,22 +687,61 @@ fun GroupDetailScreen(
             return@Scaffold
         }
 
-        val members = remember(group.id, allContacts) { allContacts.filter { group.id in it.groupIds } }
+        val index = remember(members) { contactSearchIndex(members, emptyList()) }
+        val matches = remember(index, query) { index.filter(query) }
         val addMembers: (() -> Unit)? = if (group.isMembershipEditable) ({ adding = true }) else null
-        val openContact: (Contact) -> Unit = { contact ->
-            navController.navigate(Screen.ContactDetails.createRoute(contact.id))
-        }
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            if (maxWidth >= 640.dp) {
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    GroupHeader(group, members.size, pickRingtone, Modifier.weight(2f))
-                    GroupMembers(members, groupState.groups, openContact, addMembers, Modifier.weight(3f))
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            val wide = maxWidth >= 640.dp
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (wide) {
+                    RingtoneCard(group, pickRingtone, Modifier.weight(2f))
                 }
-            } else {
-                val headerLimit = maxHeight * 0.6f
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    GroupHeader(group, members.size, pickRingtone, Modifier.heightIn(max = headerLimit))
-                    GroupMembers(members, groupState.groups, openContact, addMembers, Modifier.weight(1f))
+                LazyColumn(
+                    modifier = Modifier.weight(3f),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    if (!wide && !searching) {
+                        item { RingtoneCard(group, pickRingtone, Modifier.fillMaxWidth()) }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                pluralStringResource(R.plurals.group_member_count, members.size, members.size),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            if (addMembers != null) {
+                                TextButton(onClick = addMembers) {
+                                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.add_members))
+                                }
+                            }
+                        }
+                    }
+                    if (searching) {
+                        item {
+                            SearchTextField(query, { query = it }, stringResource(R.string.search_members),
+                                Modifier.padding(bottom = 12.dp))
+                        }
+                    }
+                    if (matches.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(if (members.isEmpty()) R.string.group_no_contacts else R.string.contacts_search_empty),
+                                modifier = Modifier.padding(vertical = 24.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    itemsIndexed(matches, key = { _, member -> member.id }) { index, member ->
+                        ContactRow(member, first = index == 0, last = index == matches.lastIndex) {
+                            navController.navigate(Screen.ContactDetails.createRoute(member.id))
+                        }
+                    }
                 }
             }
         }
@@ -705,83 +768,40 @@ fun GroupDetailScreen(
 }
 
 @Composable
-private fun GroupHeader(group: Group, memberCount: Int, pickRingtone: () -> Unit, modifier: Modifier) {
-    val headerContainerColor = visibleGroupColor(group.color, MaterialTheme.colorScheme.surface)
-    Card(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        colors = CardDefaults.cardColors(
-            containerColor = headerContainerColor,
-            contentColor = readableContentColorFor(headerContainerColor)
-        )
+private fun RingtoneCard(group: Group, pickRingtone: () -> Unit, modifier: Modifier) {
+    val fill = visibleGroupColor(group.color, MaterialTheme.colorScheme.surface)
+    val content = readableContentColorFor(fill)
+    Surface(
+        modifier = modifier,
+        color = fill,
+        contentColor = content,
+        shape = RoundedCornerShape(20.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(group.name, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                pluralStringResource(R.plurals.group_member_count, memberCount, memberCount),
-                style = MaterialTheme.typography.bodyMedium
-            )
-            if (group.deletesFromDevice || group.isDeviceBacked) {
-                val source = if (group.isDeviceBacked) {
-                    R.string.group_imported_from_device
-                } else {
-                    R.string.group_syncs_to_device
-                }
-                Text(stringResource(source), style = MaterialTheme.typography.bodySmall)
-            }
-            group.ringtoneUri?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(ringtoneTitle(it), Modifier.weight(1f))
-                    PreviewTone(it)
-                }
-            }
-            Button(onClick = pickRingtone) {
-                Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(
-                    if (group.ringtoneUri == null) R.string.groups_assign_ringtone
-                    else R.string.groups_change_ringtone
-                ))
-            }
-        }
-    }
-}
-
-@Composable
-private fun GroupMembers(
-    groupContacts: List<Contact>,
-    groups: List<Group>,
-    onContactClick: (Contact) -> Unit,
-    onAdd: (() -> Unit)?,
-    modifier: Modifier
-) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.group_members), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (onAdd != null) TextButton(onClick = onAdd) { Text(stringResource(R.string.add_members)) }
-        }
-
-        Card(modifier = Modifier.fillMaxSize()) {
-            if (groupContacts.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        stringResource(R.string.group_no_contacts),
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            Icon(Icons.Default.LibraryMusic, null)
+            Spacer(Modifier.width(12.dp))
+            val tone = group.ringtoneUri
+            if (tone == null) {
+                TextButton(
+                    onClick = pickRingtone,
+                    colors = ButtonDefaults.textButtonColors(contentColor = content)
+                ) { Text(stringResource(R.string.groups_assign_ringtone)) }
             } else {
-                ContactList(
-                    contacts = groupContacts,
-                    groups = groups,
-                    onContactClick = onContactClick
+                Text(
+                    ringtoneTitle(tone),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+                TextButton(
+                    onClick = pickRingtone,
+                    colors = ButtonDefaults.textButtonColors(contentColor = content)
+                ) { Text(stringResource(R.string.change_tone)) }
+                PreviewTone(tone)
             }
         }
     }
