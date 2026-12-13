@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -79,6 +80,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -771,6 +773,8 @@ fun GroupDetailScreen(
 private fun RingtoneCard(group: Group, pickRingtone: () -> Unit, modifier: Modifier) {
     val fill = visibleGroupColor(group.color, MaterialTheme.colorScheme.surface)
     val content = readableContentColorFor(fill)
+    val tone = group.ringtoneUri
+    val action = if (tone == null) Modifier.clickable(role = Role.Button, onClick = pickRingtone) else Modifier
     Surface(
         modifier = modifier,
         color = fill,
@@ -778,17 +782,18 @@ private fun RingtoneCard(group: Group, pickRingtone: () -> Unit, modifier: Modif
         shape = RoundedCornerShape(20.dp)
     ) {
         Row(
-            Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().then(action).heightIn(min = 64.dp)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.LibraryMusic, null)
             Spacer(Modifier.width(12.dp))
-            val tone = group.ringtoneUri
             if (tone == null) {
-                TextButton(
-                    onClick = pickRingtone,
-                    colors = ButtonDefaults.textButtonColors(contentColor = content)
-                ) { Text(stringResource(R.string.groups_assign_ringtone)) }
+                Text(
+                    stringResource(R.string.groups_assign_ringtone),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.labelLarge
+                )
             } else {
                 Text(
                     ringtoneTitle(tone),
