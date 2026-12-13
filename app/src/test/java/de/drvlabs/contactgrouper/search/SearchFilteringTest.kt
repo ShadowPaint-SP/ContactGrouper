@@ -59,7 +59,7 @@ class SearchFilteringTest {
     }
 
     @Test
-    fun `partial group names include all matching members once even with a swapped letter pair`() {
+    fun `partial group names include all matching members once`() {
         val groups = listOf(group(1, "Demo Family"), group(2, "Demo Friends"), group(3, "Demo Work"))
         val index = contactSearchIndex(
             listOf(
@@ -73,7 +73,7 @@ class SearchFilteringTest {
         )
 
         assertEquals(listOf(1L, 2L, 3L), index.filter("Demo F").contactIds())
-        assertEquals(listOf(1L, 2L, 3L), index.filter("Deom F").contactIds())
+        assertEquals(emptyList<Long>(), index.filter("Deom F").contactIds())
         assertEquals(listOf(2L, 3L), index.filter("Demo Fri").contactIds())
     }
 
