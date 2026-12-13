@@ -56,15 +56,14 @@ class ColorContrastTest {
     }
 
     @Test
-    fun `transparent group color resolves against backdrop before content selection`() {
-        val visibleBlueOnLightSurface = visibleGroupColor(
-            groupColor = Color.Blue.copy(alpha = 0.5f),
-            backdrop = Color.White
-        )
-        val contentColor = readableContentColorFor(visibleBlueOnLightSurface)
+    fun `group fills stay opaque and readable regardless of saved transparency`() {
+        val sky = Color(0xFFA8C9FF)
+        val fill = visibleGroupColor(sky.copy(alpha = 0.5f))
 
-        assertEquals(Color.Black, contentColor)
-        assertMeetsReadableContrast(contentColor, visibleBlueOnLightSurface)
+        assertEquals(visibleGroupColor(sky), fill)
+        assertEquals(1f, fill.alpha)
+        assertTrue(fill.blue - fill.red > sky.blue - sky.red)
+        assertMeetsReadableContrast(readableContentColorFor(fill), fill)
     }
 
     private fun assertMeetsReadableContrast(foreground: Color, background: Color) {

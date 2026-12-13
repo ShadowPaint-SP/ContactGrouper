@@ -52,10 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +71,7 @@ import de.drvlabs.contactgrouper.groups.isSuccess
 import de.drvlabs.contactgrouper.search.SearchTextField
 import de.drvlabs.contactgrouper.search.contactSearchIndex
 import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
+import de.drvlabs.contactgrouper.ui.theme.visibleGroupColor
 import de.drvlabs.contactgrouper.groups.MembershipEdit
 import kotlinx.coroutines.launch
 
@@ -492,16 +490,7 @@ private fun GroupTags(groups: List<Group>, effectiveId: Int?) {
 
 @Composable
 private fun GroupBadge(group: Group, isEffective: Boolean) {
-    val fill = remember(group.color) {
-        // Keep the chosen hue and give small labels a solid, saturated fill in either theme.
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(group.color.toArgb(), hsl)
-        if (hsl[1] > 0.1f) {
-            hsl[1] = hsl[1].coerceIn(0.7f, 0.95f)
-            hsl[2] = if (hsl[0] in 25f..65f) 0.58f else 0.46f
-        }
-        Color(ColorUtils.HSLToColor(hsl))
-    }
+    val fill = remember(group.color) { visibleGroupColor(group.color) }
     Surface(
         color = fill,
         contentColor = readableContentColorFor(fill),

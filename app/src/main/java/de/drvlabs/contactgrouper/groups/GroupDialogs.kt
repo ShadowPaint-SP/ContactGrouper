@@ -37,6 +37,8 @@ import de.drvlabs.contactgrouper.R
 import de.drvlabs.contactgrouper.contacts.Contact
 import de.drvlabs.contactgrouper.search.SearchTextField
 import de.drvlabs.contactgrouper.search.contactSearchIndex
+import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
+import de.drvlabs.contactgrouper.ui.theme.visibleGroupColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -59,13 +61,14 @@ internal fun GroupColors(selected: Color, choose: (Color) -> Unit) {
     FlowRow(Modifier.selectableGroup()) {
         for ((color, label) in palette) {
             val name = stringResource(label)
+            val fill = remember(color) { visibleGroupColor(color) }
             Box(
                 Modifier.size(48.dp).semantics { contentDescription = name }
                     .selectable(selected == color, role = Role.RadioButton) { choose(color) }
-                    .padding(5.dp).background(color, CircleShape),
+                    .padding(5.dp).background(fill, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (selected == color) Icon(Icons.Default.Check, null, tint = Color.Black)
+                if (selected == color) Icon(Icons.Default.Check, null, tint = readableContentColorFor(fill))
             }
         }
     }

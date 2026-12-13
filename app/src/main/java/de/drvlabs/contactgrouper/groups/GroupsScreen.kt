@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -393,18 +394,11 @@ fun GroupCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        visibleGroupColor(group.color, MaterialTheme.colorScheme.surfaceContainer)
-    }
-    val contentColor = if (isSelected) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        readableContentColorFor(containerColor)
-    }
+    val containerColor = remember(group.color) { visibleGroupColor(group.color) }
+    val contentColor = readableContentColorFor(containerColor)
 
     Card(
+        border = if (isSelected) BorderStroke(2.dp, contentColor) else null,
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
@@ -771,7 +765,7 @@ fun GroupDetailScreen(
 
 @Composable
 private fun RingtoneCard(group: Group, pickRingtone: () -> Unit, modifier: Modifier) {
-    val fill = visibleGroupColor(group.color, MaterialTheme.colorScheme.surface)
+    val fill = remember(group.color) { visibleGroupColor(group.color) }
     val content = readableContentColorFor(fill)
     val tone = group.ringtoneUri
     val action = if (tone == null) Modifier.clickable(role = Role.Button, onClick = pickRingtone) else Modifier
