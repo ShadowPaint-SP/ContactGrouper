@@ -75,7 +75,7 @@
     <string name="contact_delete_heading">Löschen eines Kontakts fehlgeschlagen.</string>
 
     <string name="contacts_assign_groups">Gruppen zuweisen (%1$d)</string>
-    <string name="contacts_search_label">Kontakte suchen</string>
+    <string name="contacts_search_label">Kontakte/Gruppen suchen</string>
     <string name="contacts_empty">Keine Kontakte gefunden.</string>
     <string name="contacts_search_empty">Keine Kontakte passen zu deiner Suche.</string>
     <string name="contacts_manage_groups">Gruppen verwalten</string>
@@ -188,7 +188,6 @@
     <string name="filter_all">Alle Kontakte</string>
     <string name="filter_grouped">Mit Gruppe</string>
     <string name="ungrouped">Ohne Gruppe</string>
-    <string name="search_in_group">In %1$s suchen</string>
     <string name="contacts_filter_empty">Keine Kontakte passen zu diesem Filter.</string>
     <string name="all_grouped">Alle Kontakte sind einer Gruppe zugeordnet.</string>
     <string name="clear_tone">Klingelton dieser Gruppe entfernen? Eventuell gilt danach der Klingelton einer anderen Gruppe.</string>

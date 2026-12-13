@@ -40,8 +40,8 @@ fun SearchTextField(
                 contentDescription = null
             )
         },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
+        trailingIcon = if (query.isEmpty()) null else {
+            {
                 IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         imageVector = Icons.Default.Clear,

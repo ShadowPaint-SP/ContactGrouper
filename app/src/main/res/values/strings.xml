@@ -75,7 +75,7 @@
     <string name="contact_delete_heading">Deleting a contact failed.</string>
 
     <string name="contacts_assign_groups">Assign groups (%1$d)</string>
-    <string name="contacts_search_label">Search contacts</string>
+    <string name="contacts_search_label">Search contacts/groups</string>
     <string name="contacts_empty">No contacts found.</string>
     <string name="contacts_search_empty">No contacts match your search.</string>
     <string name="contacts_manage_groups">Manage groups</string>
@@ -188,7 +188,6 @@
     <string name="filter_all">All contacts</string>
     <string name="filter_grouped">Grouped</string>
     <string name="ungrouped">Ungrouped</string>
-    <string name="search_in_group">Search in %1$s</string>
     <string name="contacts_filter_empty">No contacts match this filter.</string>
     <string name="all_grouped">All contacts belong to a group.</string>
     <string name="clear_tone">Remove this group’s ringtone? Another group’s ringtone may take over.</string>

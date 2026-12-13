@@ -59,6 +59,25 @@ class SearchFilteringTest {
     }
 
     @Test
+    fun `partial group names include all matching members once even with a swapped letter pair`() {
+        val groups = listOf(group(1, "Demo Family"), group(2, "Demo Friends"), group(3, "Demo Work"))
+        val index = contactSearchIndex(
+            listOf(
+                contact(1, "Alex", groupIds = listOf(1)),
+                contact(2, "Ben", groupIds = listOf(1, 2)),
+                contact(3, "Clara", groupIds = listOf(2)),
+                contact(4, "David", groupIds = listOf(3)),
+                contact(5, "Elena")
+            ),
+            groups
+        )
+
+        assertEquals(listOf(1L, 2L, 3L), index.filter("Demo F").contactIds())
+        assertEquals(listOf(1L, 2L, 3L), index.filter("Deom F").contactIds())
+        assertEquals(listOf(2L, 3L), index.filter("Demo Fri").contactIds())
+    }
+
+    @Test
     fun `contact query terms can match across indexed fields`() {
         val family = group(id = 10, name = "Family")
         val contacts = listOf(

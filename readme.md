@@ -8,7 +8,7 @@ Contact Grouper is an Android app for organizing device contacts into groups and
 
 ## Features
 
-- Search contacts and groups. Filter contacts by group, or show everyone with or without a group.
+- Search by contact details or group name. Filter the list to show grouped or ungrouped contacts.
 - Create local groups or import groups already stored on the device.
 - Rename groups and choose their colors. Names sync to linked groups in Android Contacts. Colors stay in Contact Grouper.
 - Add members from a group or assign multiple contacts from the contacts list.

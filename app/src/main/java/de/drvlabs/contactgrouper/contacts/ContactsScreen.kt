@@ -96,13 +96,10 @@ fun ContactsMainScreen(
     val searchIndex = remember(state.contacts, groups) {
         contactSearchIndex(state.contacts, groups)
     }
-    var filter by rememberSaveable { mutableStateOf<ContactFilter>(ContactFilter.All) }
-    val activeFilter = filter.takeUnless { selected ->
-        selected is ContactFilter.InGroup && groups.none { it.id == selected.id }
-    } ?: ContactFilter.All
-    val filteredContacts = remember(searchIndex, searchQuery, activeFilter) {
+    var filter by rememberSaveable { mutableStateOf(ContactFilter.All) }
+    val filteredContacts = remember(searchIndex, searchQuery, filter) {
         val matches = searchIndex.filter(searchQuery)
-        if (activeFilter == ContactFilter.All) matches else matches.filter(activeFilter::matches)
+        if (filter == ContactFilter.All) matches else matches.filter(filter::matches)
     }
 
     BackHandler(enabled = isInSelectionMode) {
@@ -130,10 +127,10 @@ fun ContactsMainScreen(
                 SearchTextField(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    label = activeFilter.searchLabel(groups),
+                    label = stringResource(R.string.contacts_search_label),
                     modifier = Modifier.weight(1f)
                 )
-                ContactFilterButton(activeFilter, state.contacts, groups) { filter = it }
+                ContactFilterButton(filter, state.contacts) { filter = it }
             }
             when {
                 state.contacts.isEmpty() -> {
@@ -146,7 +143,7 @@ fun ContactsMainScreen(
                     ContactsEmptyMessage(
                         messageResId = when {
                             searchQuery.isNotBlank() -> R.string.contacts_search_empty
-                            activeFilter == ContactFilter.Ungrouped -> R.string.all_grouped
+                            filter == ContactFilter.Ungrouped -> R.string.all_grouped
                             else -> R.string.contacts_filter_empty
                         },
                         modifier = Modifier.weight(1f)
