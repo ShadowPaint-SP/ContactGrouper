@@ -107,10 +107,20 @@ jobs:
           cp "app/build/outputs/bundle/release/contactgrouper-v$VERSION_NAME-release.aab" release-output/
           cp release-notes/whatsnew-* release-output/
           python3 - <<'PY'
-          import hashlib, json, os
+          import hashlib, json, os, zipfile
           from pathlib import Path
           output = Path('release-output')
           bundle = next(output.glob('*.aab'))
+          with zipfile.ZipFile(bundle) as archive:
+              metadata = 'BUNDLE-METADATA/com.android.tools.build'
+              mapping = archive.read(f'{metadata}.obfuscation/proguard.map')
+              if not mapping or mapping != Path('app/build/outputs/mapping/release/mapping.txt').read_bytes():
+                  raise SystemExit('Missing or mismatched R8 mapping in the release bundle.')
+              files = {entry.filename for entry in archive.infolist() if entry.file_size}
+              for library in (name for name in files if '/lib/' in name and name.endswith('.so')):
+                  symbols = f"{metadata}.debugsymbols/{library.split('/lib/', 1)[1]}"
+                  if not {symbols + '.sym', symbols + '.dbg'} & files:
+                      raise SystemExit(f'Missing native debug symbols for {library}.')
           digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
           record = {
               'packageName': 'de.drvlabs.contactgrouper',

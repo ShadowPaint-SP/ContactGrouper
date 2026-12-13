@@ -85,7 +85,10 @@ android {
             if (hasReleaseSigningConfig) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Let R8 prove the transitive graphics-path JNI bridge is unused (see proguard-rules.pro).
+            optimization.keepRules { ignoreFrom("androidx.graphics:graphics-path") }
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
@@ -102,6 +105,10 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    it.packaging.jniLibs.excludes.add("**/libandroidx.graphics.path.so")
 }
 
 // The Play workflow runs the unit suite against the release variant too.

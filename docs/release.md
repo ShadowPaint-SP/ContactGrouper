@@ -108,6 +108,17 @@ The runner restores the upload keystore into a temporary file for the build and 
 it afterward. Local signing still uses ignored `keystore.properties` and the existing
 keystore. Keep a separate backup of that keystore and its passwords.
 
+## Crash diagnostics
+
+Release builds use R8 and resource shrinking. The workflow verifies that the signed
+bundle contains the matching R8 mapping and debug symbols for every packaged native
+library before upload. Play reads these files directly from the bundle.
+
+The transitive AndroidX graphics-path library ships without symbols. Release builds
+omit its native binary and let R8 discard the unused bridge. If the graphics-path
+discard check fails, restore the library and its consumer rules together, then
+review symbol availability before shipping. Debug builds keep the library.
+
 ## Local release build
 
 Use JDK 17 and Android SDK 37.2. With `keystore.properties` configured:
