@@ -7,7 +7,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -65,7 +65,7 @@ class ContactDetailScreenTest {
                     savedGroupIds = groupIds
                     GroupMutationResult.Success
                 },
-                onRemoveGroup = { GroupMutationResult.Success },
+                onRemoveGroup = {},
                 onEditContact = {},
                 onDeleteContact = { true }
             )
@@ -88,7 +88,7 @@ class ContactDetailScreenTest {
 
         composeRule.waitUntil(timeoutMillis = 5_000) { savedGroupIds != null }
         assertEquals(emptyList<Int>(), savedGroupIds)
-        composeRule.onAllNodesWithText("Manage Groups").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Manage groups").assertCountEquals(0)
     }
 
     @Test
@@ -121,7 +121,7 @@ class ContactDetailScreenTest {
                     savedGroupIds = groupIds
                     GroupMutationResult.Success
                 },
-                onRemoveGroup = { GroupMutationResult.Success },
+                onRemoveGroup = {},
                 onEditContact = {},
                 onDeleteContact = { true }
             )

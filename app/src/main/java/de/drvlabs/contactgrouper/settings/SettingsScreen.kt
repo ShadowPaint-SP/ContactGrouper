@@ -83,7 +83,7 @@ private fun SettingsSwitchRow(
     testTag: String
 ) {
     ListItem(
-        headlineContent = { Text(title) },
+        content = { Text(title) },
         supportingContent = { Text(summary) },
         trailingContent = {
             Switch(

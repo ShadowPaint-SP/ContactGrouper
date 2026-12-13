@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".DemoContactsActivity"
+            android:exported="true"
+            android:label="@string/demo_seed">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="contactgrouper" android:host="seed-demo-contacts" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

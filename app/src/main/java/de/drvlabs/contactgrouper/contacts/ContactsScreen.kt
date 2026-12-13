@@ -5,10 +5,12 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,9 +31,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +43,7 @@ import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.toMutableStateMap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,7 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -67,10 +69,10 @@ import de.drvlabs.contactgrouper.groups.Group
 import de.drvlabs.contactgrouper.groups.GroupMutationResult
 import de.drvlabs.contactgrouper.groups.isSuccess
 import de.drvlabs.contactgrouper.search.SearchTextField
-import de.drvlabs.contactgrouper.search.filterContactsBySearchQuery
+import de.drvlabs.contactgrouper.search.contactSearchIndex
 import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
 import de.drvlabs.contactgrouper.ui.theme.visibleGroupColor
-import kotlinx.coroutines.CoroutineScope
+import de.drvlabs.contactgrouper.groups.MembershipEdit
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -80,7 +82,7 @@ fun ContactsMainScreen(
     state: ContactsListState,
     groups: List<Group>,
     onCreateContact: () -> Unit,
-    onSetContactsGroups: suspend (Map<Long, List<Int>>) -> GroupMutationResult,
+    onSetContactsGroups: suspend (MembershipEdit.Bulk) -> GroupMutationResult,
     hasSeenMultipleGroupsRingtoneInfo: Boolean = true,
     onMultipleGroupsRingtoneInfoAcknowledged: () -> Unit = {}
 ) {
@@ -89,13 +91,13 @@ fun ContactsMainScreen(
     val isInSelectionMode = selectedContacts.isNotEmpty()
     var showAssignGroupDialog by remember { mutableStateOf(false) }
     var multipleGroupsRingtoneInfo by remember { mutableStateOf<MultipleGroupsRingtoneInfo?>(null) }
-    val coroutineScope = rememberCoroutineScope()
-    val filteredContacts = remember(state.contacts, groups, searchQuery) {
-        filterContactsBySearchQuery(
-            contacts = state.contacts,
-            groups = groups,
-            query = searchQuery
-        )
+    val searchIndex = remember(state.contacts, groups) {
+        contactSearchIndex(state.contacts, groups)
+    }
+    var filter by rememberSaveable { mutableStateOf(ContactFilter.All) }
+    val filteredContacts = remember(searchIndex, searchQuery, filter) {
+        val matches = searchIndex.filter(searchQuery)
+        if (filter == ContactFilter.All) matches else matches.filter(filter::matches)
     }
 
     BackHandler(enabled = isInSelectionMode) {
@@ -112,14 +114,22 @@ fun ContactsMainScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            SearchTextField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                label = stringResource(R.string.contacts_search_label),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SearchTextField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    label = stringResource(R.string.contacts_search_label),
+                    modifier = Modifier.weight(1f)
+                )
+                ContactFilterButton(filter, state.contacts) { filter = it }
+            }
             when {
                 state.contacts.isEmpty() -> {
                     ContactsEmptyMessage(
@@ -129,7 +139,11 @@ fun ContactsMainScreen(
                 }
                 filteredContacts.isEmpty() -> {
                     ContactsEmptyMessage(
-                        messageResId = R.string.contacts_search_empty,
+                        messageResId = when {
+                            searchQuery.isNotBlank() -> R.string.contacts_search_empty
+                            filter == ContactFilter.Ungrouped -> R.string.all_grouped
+                            else -> R.string.contacts_filter_empty
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -156,30 +170,30 @@ fun ContactsMainScreen(
                     )
                 }
             }
-        }
-
-        FloatingActionButton(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 16.dp, end = 24.dp),
-            onClick = {
-                if (isInSelectionMode) {
-                    showAssignGroupDialog = true
-                } else {
-                    onCreateContact()
+            if (isInSelectionMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { selectedContacts = emptySet() }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { showAssignGroupDialog = true }) {
+                        Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.contacts_assign_groups, selectedContacts.size))
+                    }
                 }
             }
-        ) {
-            if (isInSelectionMode) {
-                Icon(
-                    imageVector = Icons.Default.GroupAdd,
-                    contentDescription = stringResource(R.string.contacts_assign_groups)
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Create contact"
-                )
+        }
+
+        if (!isInSelectionMode) {
+            FloatingActionButton(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 16.dp, end = 24.dp),
+                onClick = onCreateContact
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.contact_create))
             }
         }
 
@@ -189,23 +203,18 @@ fun ContactsMainScreen(
                 groups = groups,
                 selectedContacts = selectedContactModels,
                 onDismiss = { showAssignGroupDialog = false },
-                onAssign = { contactGroupIds ->
-                    setContactsGroups(
-                        scope = coroutineScope,
-                        contactGroupIds = contactGroupIds,
-                        onSetContactsGroups = onSetContactsGroups,
-                        onSuccess = {
-                            multipleGroupsRingtoneInfo =
-                                findMultipleGroupsRingtoneInfoAfterAssignments(
-                                    contacts = state.contacts,
-                                    groups = groups,
-                                    assignedEditableGroupIdsByContact = contactGroupIds,
-                                    hasSeenMultipleGroupsRingtoneInfo = hasSeenMultipleGroupsRingtoneInfo
-                                )
-                            selectedContacts = emptySet()
-                            showAssignGroupDialog = false
-                        }
-                    )
+                onAssign = { edit, contactGroupIds ->
+                    if (onSetContactsGroups(edit).isSuccess) {
+                        multipleGroupsRingtoneInfo =
+                            findMultipleGroupsRingtoneInfoAfterAssignments(
+                                contacts = state.contacts,
+                                groups = groups,
+                                assignedEditableGroupIdsByContact = contactGroupIds,
+                                hasSeenMultipleGroupsRingtoneInfo = hasSeenMultipleGroupsRingtoneInfo
+                            )
+                        selectedContacts = emptySet()
+                        showAssignGroupDialog = false
+                    }
                 }
             )
         }
@@ -242,56 +251,28 @@ private fun ContactsEmptyMessage(
     }
 }
 
-private fun setContactsGroups(
-    scope: CoroutineScope,
-    contactGroupIds: Map<Long, List<Int>>,
-    onSetContactsGroups: suspend (Map<Long, List<Int>>) -> GroupMutationResult,
-    onSuccess: () -> Unit
-) {
-    scope.launch {
-        val result = onSetContactsGroups(contactGroupIds)
-        if (result.isSuccess) {
-            onSuccess()
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssignToGroupDialog(
     groups: List<Group>,
     selectedContacts: List<Contact>,
     onDismiss: () -> Unit,
-    onAssign: (Map<Long, List<Int>>) -> Unit
+    onAssign: suspend (MembershipEdit.Bulk, Map<Long, List<Int>>) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val editableGroups = groups.filter { it.isMembershipEditable }
     val initialGroupStates = remember(selectedContacts, editableGroups) {
         initialBulkGroupMembershipStates(selectedContacts, editableGroups)
     }
-    val groupStates = remember(initialGroupStates) {
-        mutableStateListOf<Pair<Int, BulkGroupMembershipState>>().apply {
-            addAll(initialGroupStates.toList())
-        }
-    }
-
-    fun groupState(groupId: Int): BulkGroupMembershipState {
-        return groupStates.firstOrNull { it.first == groupId }?.second
-            ?: BulkGroupMembershipState.Unselected
-    }
-
-    fun setGroupState(groupId: Int, state: BulkGroupMembershipState) {
-        val index = groupStates.indexOfFirst { it.first == groupId }
-        if (index >= 0) {
-            groupStates[index] = groupId to state
-        }
-    }
+    val groupStates = remember(initialGroupStates) { initialGroupStates.toList().toMutableStateMap() }
 
     fun cycleGroupState(groupId: Int) {
-        setGroupState(groupId, nextBulkGroupMembershipState(groupState(groupId)))
+        groupStates[groupId] = nextBulkGroupMembershipState(groupStates.getValue(groupId))
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(R.string.contacts_manage_groups)) },
         text = {
             if (editableGroups.isEmpty()) {
@@ -299,7 +280,7 @@ private fun AssignToGroupDialog(
             } else {
                 LazyColumn {
                     items(editableGroups) { group ->
-                        val state = groupState(group.id)
+                        val state = groupStates.getValue(group.id)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -324,21 +305,22 @@ private fun AssignToGroupDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onAssign(
-                        buildBulkContactGroupSelections(
-                            selectedContacts = selectedContacts,
-                            editableGroups = editableGroups,
-                            groupStates = groupStates.toMap()
-                        )
-                    )
+                    saving = true
+                    val changes = groupStates.filter { (id, value) -> value != initialGroupStates[id] }
+                        .mapValues { it.value == BulkGroupMembershipState.Selected }
+                    val edit = MembershipEdit.Bulk(selectedContacts.map { it.id }.toSet(), changes)
+                    val selections = buildBulkContactGroupSelections(selectedContacts, editableGroups, groupStates)
+                    scope.launch {
+                        try { onAssign(edit, selections) } finally { saving = false }
+                    }
                 },
-                enabled = editableGroups.isNotEmpty() && selectedContacts.isNotEmpty()
+                enabled = !saving && selectedContacts.isNotEmpty() && groupStates.toMap() != initialGroupStates
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -361,14 +343,16 @@ fun ContactList(
     groups: List<Group> = emptyList(),
     selectedContacts: Set<Long> = emptySet(),
     onContactClick: (Contact) -> Unit,
-    onContactLongClick: (Contact) -> Unit
+    onContactLongClick: ((Contact) -> Unit)? = null
 ) {
-    val groupedContacts = contacts.groupBy { it.displayName.firstOrNull()?.uppercase() ?: "#" }
-    val groupsById = groups.associateBy { it.id }
+    val groupedContacts = remember(contacts) {
+        contacts.groupBy { it.displayName.firstOrNull()?.uppercase() ?: "#" }
+    }
+    val groupsById = remember(groups) { groups.associateBy(Group::id) }
     val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
 
     LazyColumn(
+        contentPadding = PaddingValues(bottom = if (onContactLongClick != null && selectedContacts.isEmpty()) 88.dp else 0.dp),
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -388,131 +372,22 @@ fun ContactList(
 
             item { Spacer(Modifier.size(8.dp)) }
 
-            itemsIndexed(contactsInGroup) { index, contact ->
-                val isSelected = selectedContacts.contains(contact.id)
-                val cardContainerColor = if (isSelected) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surface
-                }
-                val largeRadius = 24.dp
-                val smallRadius = 8.dp
-                val cardShape = when {
-                    contactsInGroup.size == 1 -> RoundedCornerShape(largeRadius)
-                    index == 0 -> RoundedCornerShape(
-                        topStart = largeRadius,
-                        topEnd = largeRadius,
-                        bottomStart = smallRadius,
-                        bottomEnd = smallRadius
-                    )
-
-                    index == contactsInGroup.size - 1 -> RoundedCornerShape(
-                        topStart = smallRadius,
-                        topEnd = smallRadius,
-                        bottomStart = largeRadius,
-                        bottomEnd = largeRadius
-                    )
-
-                    else -> RoundedCornerShape(smallRadius)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = if (index < contactsInGroup.lastIndex) 2.dp else 0.dp)
-                ) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = cardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = cardContainerColor
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = { onContactClick(contact) },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onContactLongClick(contact)
-                                    }
-                                )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.tertiary
-                                        } else {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = stringResource(R.string.contacts_selected),
-                                        tint = MaterialTheme.colorScheme.onTertiary
-                                    )
-                                } else {
-                                    val photoModel = contact.photoModel(context)
-                                    if (photoModel != null) {
-                                        AsyncImage(
-                                            model = photoModel,
-                                            contentDescription = contact.displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Text(
-                                            text = initial,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = contact.displayName,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-
-                                val contactGroups = contact.groupIds.mapNotNull(groupsById::get)
-                                if (contactGroups.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    FlowRow {
-                                        contactGroups.take(3).forEach { group ->
-                                            GroupBadge(
-                                                group = group,
-                                                isEffective = contact.effectiveRingtoneGroupId == group.id,
-                                                backdropColor = cardContainerColor
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        if (contactGroups.size > 3) {
-                                            Text(
-                                                text = "+${contactGroups.size - 3}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+            itemsIndexed(contactsInGroup, key = { _, contact -> contact.id }) { index, contact ->
+                ContactRow(
+                    contact = contact,
+                    first = index == 0,
+                    last = index == contactsInGroup.lastIndex,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    selected = contact.id in selectedContacts,
+                    groups = contact.groupIds.mapNotNull(groupsById::get),
+                    onLongClick = onContactLongClick?.let { select ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            select(contact)
                         }
-                    }
-                }
+                    },
+                    onClick = { onContactClick(contact) }
+                )
             }
 
             item { Spacer(modifier = Modifier.size(8.dp)) }
@@ -521,39 +396,123 @@ fun ContactList(
 }
 
 @Composable
-fun GroupBadge(
-    group: Group,
-    isEffective: Boolean,
-    backdropColor: Color,
-    modifier: Modifier = Modifier
+internal fun ContactRow(
+    contact: Contact,
+    first: Boolean,
+    last: Boolean,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    groups: List<Group> = emptyList(),
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
 ) {
-    val badgeColor = visibleGroupColor(group.color, backdropColor)
-    val badgeContentColor = readableContentColorFor(badgeColor)
-
+    val top = if (first) 24.dp else 8.dp
+    val bottom = if (last) 24.dp else 8.dp
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier
-            .padding(top = 4.dp)
-            .clip(RoundedCornerShape(8.dp)),
-        color = badgeColor,
-        contentColor = badgeContentColor,
-        shape = RoundedCornerShape(8.dp)
+        modifier = modifier.fillMaxWidth().padding(bottom = if (last) 0.dp else 2.dp),
+        shape = RoundedCornerShape(top, top, bottom, bottom),
+        color = if (selected) colors.tertiaryContainer else colors.surface
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ContactAvatar(contact, Modifier.size(40.dp), selected)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    contact.displayName,
+                    color = if (selected) colors.onTertiaryContainer else colors.onSurface,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                if (groups.isNotEmpty()) {
+                    Spacer(Modifier.height(3.dp))
+                    GroupTags(groups, contact.effectiveRingtoneGroupId)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactAvatar(contact: Contact, modifier: Modifier, selected: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.clip(CircleShape).background(if (selected) colors.tertiary else colors.primaryContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected) {
+            Icon(Icons.Default.Check, stringResource(R.string.contacts_selected), tint = colors.onTertiary)
+        } else {
+            val photo = contact.photoModel(LocalContext.current)
+            if (photo != null) {
+                AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                val initials = remember(contact.displayName) {
+                    val words = contact.displayName.trim().split(' ').filter(String::isNotEmpty)
+                    listOfNotNull(words.firstOrNull(), words.lastOrNull()?.takeIf { words.size > 1 })
+                        .joinToString("") { it.take(1).uppercase() }.ifEmpty { "#" }
+                }
+                Text(initials, color = colors.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupTags(groups: List<Group>, effectiveId: Int?) {
+    // Keep the group that supplies the ringtone visible even when it was assigned earlier.
+    val effective = groups.find { it.id == effectiveId }
+    val visible = if (effective != null && effective !in groups.take(2)) {
+        listOf(groups.first(), effective)
+    } else groups.take(2)
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        visible.forEach { group ->
+            GroupBadge(group, group.id == effectiveId)
+        }
+        if (groups.size > visible.size) {
+            Text(
+                text = "+${groups.size - visible.size}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupBadge(group: Group, isEffective: Boolean) {
+    val fill = remember(group.color) { visibleGroupColor(group.color) }
+    Surface(
+        color = fill,
+        contentColor = readableContentColorFor(fill),
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = group.name,
+                group.name,
                 style = MaterialTheme.typography.labelSmall,
-                color = badgeContentColor
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (isEffective) {
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(Modifier.width(3.dp))
                 Icon(
-                    imageVector = Icons.Default.MusicNote,
+                    Icons.Default.MusicNote,
                     contentDescription = stringResource(R.string.contacts_controls_ringtone),
-                    modifier = Modifier.size(12.dp),
-                    tint = badgeContentColor
+                    modifier = Modifier.size(12.dp)
                 )
             }
         }

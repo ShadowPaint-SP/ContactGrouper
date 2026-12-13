@@ -1,24 +1,31 @@
 package de.drvlabs.contactgrouper.groups
 
-import android.app.Activity
-import android.content.Intent
-import android.media.RingtoneManager
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.text.style.TextOverflow
+import de.drvlabs.contactgrouper.search.contactSearchIndex
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +33,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -35,7 +45,6 @@ import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
@@ -69,10 +78,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -80,10 +89,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import de.drvlabs.contactgrouper.R
 import de.drvlabs.contactgrouper.Screen
-import de.drvlabs.contactgrouper.contacts.ContactList
+import de.drvlabs.contactgrouper.contacts.ContactRow
 import de.drvlabs.contactgrouper.contacts.ContactsListState
 import de.drvlabs.contactgrouper.search.SearchTextField
-import de.drvlabs.contactgrouper.search.filterGroupsBySearchQuery
+import de.drvlabs.contactgrouper.search.groupSearchIndex
 import de.drvlabs.contactgrouper.ui.theme.readableContentColorFor
 import de.drvlabs.contactgrouper.ui.theme.visibleGroupColor
 import kotlinx.coroutines.delay
@@ -99,6 +108,9 @@ fun GroupsMainScreen(
     onDeleteGroups: suspend (List<Int>) -> GroupMutationResult
 ) {
     val allContacts = contactState.contacts
+    val memberCounts = remember(allContacts) {
+        allContacts.asSequence().flatMap { it.groupIds }.groupingBy { it }.eachCount()
+    }
     val coroutineScope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var selectedGroups by rememberSaveable { mutableStateOf(emptySet<Int>()) }
@@ -108,13 +120,10 @@ fun GroupsMainScreen(
     val isInSelectionMode = selectedGroups.isNotEmpty()
     val selectedGroupModels = groupState.groups.filter { it.id in selectedGroups }
     val deletableSelectedGroups = selectedGroupModels.filter { it.canDelete }
-    val filteredGroups = remember(groupState.groups, allContacts, searchQuery) {
-        filterGroupsBySearchQuery(
-            groups = groupState.groups,
-            contacts = allContacts,
-            query = searchQuery
-        )
+    val searchIndex = remember(groupState.groups, allContacts) {
+        groupSearchIndex(groupState.groups, allContacts)
     }
+    val filteredGroups = remember(searchIndex, searchQuery) { searchIndex.filter(searchQuery) }
 
     BackHandler(enabled = isInSelectionMode) {
         selectedGroups = emptySet()
@@ -154,6 +163,7 @@ fun GroupsMainScreen(
             }
         ) {
             if (groupState.groups.isEmpty()) {
+                GroupsEmptyMessage(messageResId = R.string.groups_empty)
                 EmptyGroupsArrow(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -174,17 +184,19 @@ fun GroupsMainScreen(
                             modifier = Modifier.weight(1f)
                         )
                     } else {
-                        LazyColumn(
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 320.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                bottom = 16.dp
+                                bottom = 88.dp
                             ),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(filteredGroups) { group ->
-                                val memberCount = allContacts.count { group.id in it.groupIds }
+                            items(filteredGroups, key = Group::id) { group ->
+                                val memberCount = memberCounts[group.id] ?: 0
                                 GroupCard(
                                     group = group,
                                     memberCount = memberCount,
@@ -382,18 +394,11 @@ fun GroupCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        visibleGroupColor(group.color, MaterialTheme.colorScheme.surfaceContainer)
-    }
-    val contentColor = if (isSelected) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        readableContentColorFor(containerColor)
-    }
+    val containerColor = remember(group.color) { visibleGroupColor(group.color) }
+    val contentColor = readableContentColorFor(containerColor)
 
     Card(
+        border = if (isSelected) BorderStroke(2.dp, contentColor) else null,
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
@@ -413,6 +418,9 @@ fun GroupCard(
                     style = MaterialTheme.typography.titleLarge,
                     color = contentColor
                 )
+                if (group.ringtoneUri != null && !isSelected) {
+                    Icon(Icons.Default.LibraryMusic, contentDescription = stringResource(R.string.group_ringtone))
+                }
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Default.Check,
@@ -436,13 +444,14 @@ fun GroupCard(
 fun AddGroupScreen(
     navController: NavController,
     state: AddGroupState,
+    groups: List<Group>,
+    onColorChange: (Color) -> Unit,
     onNameChange: (String) -> Unit,
     onRingtoneSelected: (Uri?) -> Unit,
     onCancel: () -> Unit,
     onSave: suspend () -> GroupMutationResult
 ) {
     var nameErrorMessageResId by rememberSaveable { mutableStateOf<Int?>(null) }
-    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(nameErrorMessageResId) {
@@ -452,17 +461,7 @@ fun AddGroupScreen(
         }
     }
 
-    val ringtonePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-        onResult = { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                @Suppress("DEPRECATION")
-                val uri =
-                    result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                onRingtoneSelected(uri)
-            }
-        }
-    )
+    val pickRingtone = rememberRingtonePicker(state.ringtoneUri, onRingtoneSelected)
 
     Scaffold(
         topBar = {
@@ -516,7 +515,7 @@ fun AddGroupScreen(
                 .padding(16.dp)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 OutlinedTextField(
@@ -531,11 +530,8 @@ fun AddGroupScreen(
                     singleLine = true
                 )
 
-                Button(
-                    onClick = {
-                        ringtonePickerLauncher.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER))
-                    }
-                ) {
+                GroupColors(state.color, groups, onColorChange)
+                Button(onClick = pickRingtone) {
                     Text(
                         if (state.ringtoneUri == null) {
                             stringResource(R.string.groups_assign_ringtone)
@@ -546,9 +542,8 @@ fun AddGroupScreen(
                 }
 
                 state.ringtoneUri?.let {
-                    val ringtone = RingtoneManager.getRingtone(context, it)
-                    val title = ringtone.getTitle(context)
-                    Text(stringResource(R.string.groups_ringtone_selected, title))
+                    Text(stringResource(R.string.groups_ringtone_selected, ringtoneTitle(it)))
+                    PreviewTone(it)
                 }
             }
 
@@ -577,36 +572,52 @@ fun GroupDetailScreen(
     groupId: Int,
     contactState: ContactsListState,
     groupState: GroupsListState,
+    onEdit: suspend (String, Color) -> GroupMutationResult,
+    onAddMembers: suspend (Set<Long>) -> GroupMutationResult,
     onChangeRingtone: suspend (Uri?) -> GroupMutationResult,
     onDeleteGroup: suspend () -> GroupMutationResult
 ) {
     val group = groupState.groups.find { it.id == groupId }
     val allContacts = contactState.contacts
+    val members = remember(groupId, allContacts) { allContacts.filter { groupId in it.groupIds } }
+    var searching by rememberSaveable(groupId) { mutableStateOf(false) }
+    var query by rememberSaveable(groupId) { mutableStateOf("") }
+    fun closeSearch() {
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = searching) { closeSearch() }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val ringtonePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-        onResult = { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                @Suppress("DEPRECATION")
-                val uri =
-                    result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                coroutineScope.launch {
-                    onChangeRingtone(uri)
-                }
-            }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var pendingTone by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val pickRingtone = rememberRingtonePicker(group?.ringtoneUri) { uri ->
+        pendingTone = uri
+        confirming = true
+    }
+    if (group != null) {
+        if (editing) EditGroupDialog(group, groupState.groups, { editing = false }, onEdit)
+        if (adding && group.isMembershipEditable) {
+            AddMembersScreen(group, allContacts, groupState.groups, { adding = false }, onAddMembers)
+            return
         }
-    )
+        if (confirming) ConfirmTone(pendingTone, { confirming = false }, onChangeRingtone)
+    }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             TopAppBar(
-                title = { Text("") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                title = {
+                    Text(group?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { if (searching) closeSearch() else navController.popBackStack() }) {
                         Icon(
                             Icons.Default.ArrowBackIosNew,
                             contentDescription = stringResource(R.string.action_back)
@@ -615,6 +626,11 @@ fun GroupDetailScreen(
                 },
                 actions = {
                     if (group != null) {
+                        if (members.size > 10 || searching) {
+                            IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
+                                Icon(Icons.Default.Search, stringResource(R.string.search_members))
+                            }
+                        }
                         Box {
                             IconButton(onClick = { showMenu = true }) {
                                 Icon(
@@ -627,12 +643,10 @@ fun GroupDetailScreen(
                                 onDismissRequest = { showMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.groups_change_ringtone)) },
+                                    text = { Text(stringResource(R.string.edit_group)) },
                                     onClick = {
                                         showMenu = false
-                                        ringtonePickerLauncher.launch(
-                                            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                                        )
+                                        editing = true
                                     }
                                 )
                                 DropdownMenuItem(
@@ -670,122 +684,61 @@ fun GroupDetailScreen(
             return@Scaffold
         }
 
-        val groupContacts = allContacts.filter { group.id in it.groupIds }
-        val headerContainerColor = visibleGroupColor(group.color, MaterialTheme.colorScheme.surface)
-        val headerContentColor = readableContentColorFor(headerContainerColor)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = headerContainerColor,
-                    contentColor = headerContentColor
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(100.dp)
+        val index = remember(members) { contactSearchIndex(members, emptyList()) }
+        val matches = remember(index, query) { index.filter(query) }
+        val addMembers: (() -> Unit)? = if (group.isMembershipEditable) ({ adding = true }) else null
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            val wide = maxWidth >= 640.dp
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (wide) {
+                    RingtoneCard(group, pickRingtone, Modifier.weight(2f))
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(3f),
+                    contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp)
-                    ) {
-                        Text(
-                            text = group.name,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = headerContentColor
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.group_member_count,
-                                groupContacts.size,
-                                groupContacts.size
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = headerContentColor
-                        )
-                        if (group.isDeviceBacked) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.group_imported_from_device),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = headerContentColor
-                            )
-                        } else if (group.deletesFromDevice) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.group_syncs_to_device),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = headerContentColor
-                            )
-                        }
+                    if (!wide && !searching) {
+                        item { RingtoneCard(group, pickRingtone, Modifier.fillMaxWidth()) }
                     }
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    group.ringtoneUri?.let {
-                        val ringtone = RingtoneManager.getRingtone(context, it)
-                        val title = ringtone.getTitle(context)
+                    item {
                         Row(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(8.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.LibraryMusic,
-                                contentDescription = stringResource(R.string.group_ringtone),
-                                modifier = Modifier.size(16.dp),
-                                tint = headerContentColor
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = headerContentColor
+                                pluralStringResource(R.plurals.group_member_count, members.size, members.size),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            if (addMembers != null) {
+                                TextButton(onClick = addMembers) {
+                                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.add_members))
+                                }
+                            }
+                        }
+                    }
+                    if (searching) {
+                        item {
+                            SearchTextField(query, { query = it }, stringResource(R.string.search_members),
+                                Modifier.padding(bottom = 12.dp))
+                        }
+                    }
+                    if (matches.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(if (members.isEmpty()) R.string.group_no_contacts else R.string.contacts_search_empty),
+                                modifier = Modifier.padding(vertical = 24.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.group_members),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(bottom = 8.dp),
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            Card(modifier = Modifier.fillMaxSize()) {
-                if (groupContacts.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            stringResource(R.string.group_no_contacts),
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    itemsIndexed(matches, key = { _, member -> member.id }) { index, member ->
+                        ContactRow(member, first = index == 0, last = index == matches.lastIndex) {
+                            navController.navigate(Screen.ContactDetails.createRoute(member.id))
+                        }
                     }
-                } else {
-                    ContactList(
-                        contacts = groupContacts,
-                        groups = groupState.groups,
-                        onContactClick = { contact ->
-                            navController.navigate(Screen.ContactDetails.createRoute(contact.id))
-                        },
-                        onContactLongClick = {}
-                    )
                 }
             }
         }
@@ -808,6 +761,49 @@ fun GroupDetailScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun RingtoneCard(group: Group, pickRingtone: () -> Unit, modifier: Modifier) {
+    val fill = remember(group.color) { visibleGroupColor(group.color) }
+    val content = readableContentColorFor(fill)
+    val tone = group.ringtoneUri
+    val action = if (tone == null) Modifier.clickable(role = Role.Button, onClick = pickRingtone) else Modifier
+    Surface(
+        modifier = modifier,
+        color = fill,
+        contentColor = content,
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().then(action).heightIn(min = 64.dp)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.LibraryMusic, null)
+            Spacer(Modifier.width(12.dp))
+            if (tone == null) {
+                Text(
+                    stringResource(R.string.groups_assign_ringtone),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            } else {
+                Text(
+                    ringtoneTitle(tone),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TextButton(
+                    onClick = pickRingtone,
+                    colors = ButtonDefaults.textButtonColors(contentColor = content)
+                ) { Text(stringResource(R.string.change_tone)) }
+                PreviewTone(tone)
+            }
+        }
     }
 }
 

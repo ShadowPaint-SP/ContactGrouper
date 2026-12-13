@@ -2,8 +2,7 @@
 
 package de.drvlabs.contactgrouper.contacts
 
-import android.media.RingtoneManager
-import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +36,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,7 @@ import de.drvlabs.contactgrouper.groups.Group
 import de.drvlabs.contactgrouper.groups.GroupMutationResult
 import de.drvlabs.contactgrouper.groups.GroupsListState
 import de.drvlabs.contactgrouper.groups.isSuccess
+import de.drvlabs.contactgrouper.groups.ringtoneTitle
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,14 +85,15 @@ fun ContactDetailScreen(
     contactState: ContactsListState,
     groupState: GroupsListState,
     onSaveGroups: suspend (List<Int>) -> GroupMutationResult,
-    onRemoveGroup: suspend (Int) -> GroupMutationResult,
+    onRemoveGroup: suspend (Int) -> Unit,
     onEditContact: (Long) -> Unit,
     onDeleteContact: suspend (Long) -> Boolean,
     hasSeenMultipleGroupsRingtoneInfo: Boolean = true,
     onMultipleGroupsRingtoneInfoAcknowledged: () -> Unit = {}
 ) {
+    val resources = LocalResources.current
     val contact = contactState.contacts.find { it.id == contactId }
-    val groupsById = groupState.groups.associateBy { it.id }
+    val groupsById = remember(groupState.groups) { groupState.groups.associateBy(Group::id) }
     var showManageGroupsDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var multipleGroupsRingtoneInfo by remember { mutableStateOf<MultipleGroupsRingtoneInfo?>(null) }
@@ -111,10 +114,10 @@ fun ContactDetailScreen(
                 actions = {
                     if (contact != null) {
                         IconButton(onClick = { onEditContact(contact.id) }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit contact")
+                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.contact_edit))
                         }
                         IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = "Delete contact")
+                            Icon(Icons.Default.DeleteForever, contentDescription = stringResource(R.string.contact_delete))
                         }
                     }
                     val editableGroups = groupState.groups.filter { it.isMembershipEditable }
@@ -168,7 +171,7 @@ fun ContactDetailScreen(
                             DetailItem(
                                 icon = Icons.Default.Phone,
                                 value = item.value,
-                                type = getPhoneTypeLabel(item)
+                                type = CommonDataKinds.Phone.getTypeLabel(resources, item.typeConstant, item.label).toString()
                             )
                         }
                     }
@@ -177,16 +180,11 @@ fun ContactDetailScreen(
 
             item {
                 DetailSection(title = stringResource(R.string.contact_section_ringtone)) {
-                    val context = LocalContext.current
-                    val defaultRingtoneTitle = stringResource(R.string.contact_default_ringtone)
-                    val title = contact.customRingtone?.let { ringtoneValue ->
-                        val ringtone = RingtoneManager.getRingtone(context, ringtoneValue.toUri())
-                        ringtone?.getTitle(context)
-                    } ?: defaultRingtoneTitle
-
+                    val title = contact.customRingtone?.let { ringtoneTitle(it.toUri()) }
+                        ?: stringResource(R.string.contact_default_ringtone)
                     DetailItem(
                         icon = Icons.Default.PhoneInTalk,
-                        value = title ?: defaultRingtoneTitle,
+                        value = title,
                         type = null
                     )
                 }
@@ -220,19 +218,19 @@ fun ContactDetailScreen(
 
             if (contact.hasPersonalDetails()) {
                 item {
-                    DetailSection(title = "Personal") {
+                    DetailSection(title = stringResource(R.string.contact_section_personal)) {
                         contact.nickname?.let { nickname ->
                             DetailItem(
                                 icon = Icons.Default.Person,
                                 value = nickname,
-                                type = "Nickname"
+                                type = stringResource(R.string.contact_nickname)
                             )
                         }
                         contact.structuredName?.details().orEmpty().forEach { (label, value) ->
                             DetailItem(
                                 icon = Icons.Default.Person,
                                 value = value,
-                                type = label
+                                type = stringResource(label)
                             )
                         }
                     }
@@ -246,7 +244,7 @@ fun ContactDetailScreen(
                             DetailItem(
                                 icon = Icons.Default.Email,
                                 value = item.value,
-                                type = getEmailTypeLabel(item)
+                                type = CommonDataKinds.Email.getTypeLabel(resources, item.typeConstant, item.label).toString()
                             )
                         }
                     }
@@ -259,7 +257,7 @@ fun ContactDetailScreen(
                             DetailItem(
                                 icon = Icons.Default.LocationOn,
                                 value = address.formattedAddress,
-                                type = getAddressTypeLabel(address)
+                                type = CommonDataKinds.StructuredPostal.getTypeLabel(resources, address.typeConstant, address.label).toString()
                             )
                         }
                     }
@@ -267,7 +265,7 @@ fun ContactDetailScreen(
             }
             if (contact.organizations.isNotEmpty()) {
                 item {
-                    DetailSection(title = "Organization") {
+                    DetailSection(title = stringResource(R.string.contact_section_organization)) {
                         contact.organizations.forEach { organization ->
                             DetailItem(
                                 icon = Icons.Default.Business,
@@ -275,7 +273,7 @@ fun ContactDetailScreen(
                                 type = listOfNotNull(
                                     organization.title,
                                     organization.department,
-                                    getOrganizationTypeLabel(organization)
+                                    CommonDataKinds.Organization.getTypeLabel(resources, organization.typeConstant, organization.label).toString()
                                 ).joinToString(" / ").takeUnless { it.isBlank() }
                             )
                         }
@@ -284,7 +282,7 @@ fun ContactDetailScreen(
             }
             if (contact.websites.isNotEmpty()) {
                 item {
-                    DetailSection(title = "Websites") {
+                    DetailSection(title = stringResource(R.string.contact_section_websites)) {
                         contact.websites.forEach { website ->
                             DetailItem(
                                 icon = Icons.Default.Link,
@@ -297,12 +295,12 @@ fun ContactDetailScreen(
             }
             if (contact.events.isNotEmpty()) {
                 item {
-                    DetailSection(title = "Dates") {
+                    DetailSection(title = stringResource(R.string.contact_section_dates)) {
                         contact.events.forEach { event ->
                             DetailItem(
                                 icon = Icons.Default.Cake,
                                 value = event.date,
-                                type = getEventTypeLabel(event)
+                                type = CommonDataKinds.Event.getTypeLabel(resources, event.typeConstant, event.label).toString()
                             )
                         }
                     }
@@ -310,12 +308,12 @@ fun ContactDetailScreen(
             }
             if (contact.relations.isNotEmpty()) {
                 item {
-                    DetailSection(title = "Relationships") {
+                    DetailSection(title = stringResource(R.string.contact_section_relations)) {
                         contact.relations.forEach { relation ->
                             DetailItem(
                                 icon = Icons.Default.Person,
                                 value = relation.name,
-                                type = getRelationTypeLabel(relation)
+                                type = CommonDataKinds.Relation.getTypeLabel(resources, relation.typeConstant, relation.label).toString()
                             )
                         }
                     }
@@ -323,14 +321,14 @@ fun ContactDetailScreen(
             }
             if (contact.instantMessages.isNotEmpty() || contact.sipAddresses.isNotEmpty()) {
                 item {
-                    DetailSection(title = "Messaging") {
+                    DetailSection(title = stringResource(R.string.contact_section_messages)) {
                         contact.instantMessages.forEach { message ->
                             DetailItem(
                                 icon = Icons.Default.Chat,
                                 value = message.handle,
                                 type = listOfNotNull(
-                                    getImProtocolLabel(message),
-                                    getImTypeLabel(message)
+                                    CommonDataKinds.Im.getProtocolLabel(resources, message.protocolConstant, message.customProtocol).toString(),
+                                    CommonDataKinds.Im.getTypeLabel(resources, message.typeConstant, message.label).toString()
                                 ).joinToString(" / ")
                             )
                         }
@@ -338,7 +336,7 @@ fun ContactDetailScreen(
                             DetailItem(
                                 icon = Icons.Default.PhoneInTalk,
                                 value = sip.value,
-                                type = "SIP ${getSipTypeLabel(sip)}"
+                                type = "SIP ${CommonDataKinds.SipAddress.getTypeLabel(resources, sip.typeConstant, sip.label).toString()}"
                             )
                         }
                     }
@@ -346,7 +344,7 @@ fun ContactDetailScreen(
             }
             if (contact.notes.isNotEmpty()) {
                 item {
-                    DetailSection(title = "Notes") {
+                    DetailSection(title = stringResource(R.string.contact_section_notes)) {
                         contact.notes.forEach { note ->
                             DetailItem(
                                 icon = Icons.Default.Notes,
@@ -360,18 +358,18 @@ fun ContactDetailScreen(
 
             if (contact.starred || contact.sendToVoicemail) {
                 item {
-                    DetailSection(title = "Options") {
+                    DetailSection(title = stringResource(R.string.contact_section_options)) {
                         if (contact.starred) {
                             DetailItem(
                                 icon = Icons.Default.Star,
-                                value = "Starred",
+                                value = stringResource(R.string.contact_starred),
                                 type = null
                             )
                         }
                         if (contact.sendToVoicemail) {
                             DetailItem(
                                 icon = Icons.Default.PhoneInTalk,
-                                value = "Send calls to voicemail",
+                                value = stringResource(R.string.contact_voicemail),
                                 type = null
                             )
                         }
@@ -416,8 +414,8 @@ fun ContactDetailScreen(
         if (showDeleteDialog) {
             AlertDialog(
                 onDismissRequest = { showDeleteDialog = false },
-                title = { Text("Delete contact?") },
-                text = { Text("This removes ${contact.displayName} from device contacts.") },
+                title = { Text(stringResource(R.string.contact_delete_title)) },
+                text = { Text(stringResource(R.string.contact_delete_message, contact.displayName)) },
                 confirmButton = {
                     TextButton(
                         onClick = {
@@ -429,12 +427,12 @@ fun ContactDetailScreen(
                             }
                         }
                     ) {
-                        Text("Delete")
+                        Text(stringResource(R.string.action_delete))
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showDeleteDialog = false }) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel))
                     }
                 }
             )
@@ -549,7 +547,7 @@ private fun DetailGroupItem(
         if (group.isMembershipEditable) {
             IconButton(onClick = onRemove) {
                 Icon(
-                    Icons.Default.DeleteForever,
+                    Icons.Default.RemoveCircleOutline,
                     contentDescription = stringResource(R.string.contact_remove_from_group)
                 )
             }
@@ -638,153 +636,29 @@ private fun Contact.hasPersonalDetails(): Boolean {
     return nickname != null || structuredName?.details().orEmpty().isNotEmpty()
 }
 
-private fun StructuredName.details(): List<Pair<String, String>> {
+private fun StructuredName.details(): List<Pair<Int, String>> {
     return listOfNotNull(
-        givenName?.let { "Given name" to it },
-        middleName?.let { "Middle name" to it },
-        familyName?.let { "Family name" to it },
-        prefix?.let { "Prefix" to it },
-        suffix?.let { "Suffix" to it },
-        phoneticGivenName?.let { "Phonetic given" to it },
-        phoneticMiddleName?.let { "Phonetic middle" to it },
-        phoneticFamilyName?.let { "Phonetic family" to it }
+        givenName?.let { R.string.contact_given to it },
+        middleName?.let { R.string.contact_middle to it },
+        familyName?.let { R.string.contact_family to it },
+        prefix?.let { R.string.contact_prefix to it },
+        suffix?.let { R.string.contact_suffix to it },
+        phoneticGivenName?.let { R.string.contact_phonetic_given to it },
+        phoneticMiddleName?.let { R.string.contact_phonetic_middle to it },
+        phoneticFamilyName?.let { R.string.contact_phonetic_family to it }
     )
-}
-
-@Composable
-private fun customOrDefault(label: String?, default: String = "Custom"): String {
-    return label?.takeIf { it.isNotBlank() } ?: default
-}
-
-@Composable
-private fun getPhoneTypeLabel(item: ContactDataItem): String {
-    return when (item.typeConstant) {
-        ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> stringResource(R.string.contact_type_home)
-        ContactsContract.CommonDataKinds.Phone.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> stringResource(R.string.contact_type_mobile)
-        ContactsContract.CommonDataKinds.Phone.TYPE_MAIN -> stringResource(R.string.contact_type_main)
-        ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM -> customOrDefault(item.label)
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getEmailTypeLabel(item: ContactDataItem): String {
-    return when (item.typeConstant) {
-        ContactsContract.CommonDataKinds.Email.TYPE_HOME -> stringResource(R.string.contact_type_home)
-        ContactsContract.CommonDataKinds.Email.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.Email.TYPE_MOBILE -> stringResource(R.string.contact_type_mobile)
-        ContactsContract.CommonDataKinds.Email.TYPE_CUSTOM -> customOrDefault(item.label)
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getAddressTypeLabel(address: Address): String {
-    return when (address.typeConstant) {
-        ContactsContract.CommonDataKinds.StructuredPostal.TYPE_HOME -> stringResource(R.string.contact_type_home)
-        ContactsContract.CommonDataKinds.StructuredPostal.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.StructuredPostal.TYPE_CUSTOM -> {
-            customOrDefault(address.label)
-        }
-
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getOrganizationTypeLabel(organization: Organization): String {
-    return when (organization.typeConstant) {
-        ContactsContract.CommonDataKinds.Organization.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.Organization.TYPE_OTHER -> stringResource(R.string.contact_type_other)
-        ContactsContract.CommonDataKinds.Organization.TYPE_CUSTOM -> {
-            customOrDefault(organization.label)
-        }
-
-        else -> stringResource(R.string.contact_type_other)
-    }
 }
 
 @Composable
 private fun getWebsiteTypeLabel(website: Website): String {
     return when (website.typeConstant) {
-        ContactsContract.CommonDataKinds.Website.TYPE_HOMEPAGE -> "Homepage"
-        ContactsContract.CommonDataKinds.Website.TYPE_BLOG -> "Blog"
-        ContactsContract.CommonDataKinds.Website.TYPE_PROFILE -> "Profile"
-        ContactsContract.CommonDataKinds.Website.TYPE_HOME -> stringResource(R.string.contact_type_home)
-        ContactsContract.CommonDataKinds.Website.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.Website.TYPE_CUSTOM -> customOrDefault(website.label)
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getEventTypeLabel(event: ContactEvent): String {
-    return when (event.typeConstant) {
-        ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY -> "Anniversary"
-        ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY -> "Birthday"
-        ContactsContract.CommonDataKinds.Event.TYPE_CUSTOM -> customOrDefault(event.label)
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getRelationTypeLabel(relation: Relation): String {
-    return when (relation.typeConstant) {
-        ContactsContract.CommonDataKinds.Relation.TYPE_ASSISTANT -> "Assistant"
-        ContactsContract.CommonDataKinds.Relation.TYPE_BROTHER -> "Brother"
-        ContactsContract.CommonDataKinds.Relation.TYPE_CHILD -> "Child"
-        ContactsContract.CommonDataKinds.Relation.TYPE_DOMESTIC_PARTNER -> "Partner"
-        ContactsContract.CommonDataKinds.Relation.TYPE_FATHER -> "Father"
-        ContactsContract.CommonDataKinds.Relation.TYPE_FRIEND -> "Friend"
-        ContactsContract.CommonDataKinds.Relation.TYPE_MANAGER -> "Manager"
-        ContactsContract.CommonDataKinds.Relation.TYPE_MOTHER -> "Mother"
-        ContactsContract.CommonDataKinds.Relation.TYPE_PARENT -> "Parent"
-        ContactsContract.CommonDataKinds.Relation.TYPE_PARTNER -> "Partner"
-        ContactsContract.CommonDataKinds.Relation.TYPE_SISTER -> "Sister"
-        ContactsContract.CommonDataKinds.Relation.TYPE_SPOUSE -> "Spouse"
-        ContactsContract.CommonDataKinds.Relation.TYPE_CUSTOM -> customOrDefault(relation.label)
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getImTypeLabel(message: InstantMessage): String {
-    return when (message.typeConstant) {
-        ContactsContract.CommonDataKinds.Im.TYPE_HOME -> stringResource(R.string.contact_type_home)
-        ContactsContract.CommonDataKinds.Im.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.Im.TYPE_OTHER -> stringResource(R.string.contact_type_other)
-        ContactsContract.CommonDataKinds.Im.TYPE_CUSTOM -> customOrDefault(message.label)
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getImProtocolLabel(message: InstantMessage): String {
-    return when (message.protocolConstant) {
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_AIM -> "AIM"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_GOOGLE_TALK -> "Google Talk"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_ICQ -> "ICQ"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_JABBER -> "Jabber"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_MSN -> "MSN"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_NETMEETING -> "NetMeeting"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_QQ -> "QQ"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_SKYPE -> "Skype"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_YAHOO -> "Yahoo"
-        ContactsContract.CommonDataKinds.Im.PROTOCOL_CUSTOM -> {
-            customOrDefault(message.customProtocol)
-        }
-
-        else -> stringResource(R.string.contact_type_other)
-    }
-}
-
-@Composable
-private fun getSipTypeLabel(item: ContactDataItem): String {
-    return when (item.typeConstant) {
-        ContactsContract.CommonDataKinds.SipAddress.TYPE_HOME -> stringResource(R.string.contact_type_home)
-        ContactsContract.CommonDataKinds.SipAddress.TYPE_WORK -> stringResource(R.string.contact_type_work)
-        ContactsContract.CommonDataKinds.SipAddress.TYPE_CUSTOM -> customOrDefault(item.label)
+        CommonDataKinds.Website.TYPE_HOMEPAGE -> "Homepage"
+        CommonDataKinds.Website.TYPE_BLOG -> "Blog"
+        CommonDataKinds.Website.TYPE_PROFILE -> stringResource(R.string.contact_profile)
+        CommonDataKinds.Website.TYPE_HOME -> stringResource(R.string.contact_type_home)
+        CommonDataKinds.Website.TYPE_WORK -> stringResource(R.string.contact_type_work)
+        CommonDataKinds.Website.TYPE_CUSTOM -> website.label?.takeIf(String::isNotBlank)
+            ?: stringResource(R.string.contact_type_other)
         else -> stringResource(R.string.contact_type_other)
     }
 }

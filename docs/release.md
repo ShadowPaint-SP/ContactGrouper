@@ -110,7 +110,7 @@ keystore. Keep a separate backup of that keystore and its passwords.
 
 ## Local release build
 
-Use JDK 17 and Android SDK 36. With `keystore.properties` configured:
+Use JDK 17 and Android SDK 37.2. With `keystore.properties` configured:
 
 ```bash
 ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:bundleRelease \

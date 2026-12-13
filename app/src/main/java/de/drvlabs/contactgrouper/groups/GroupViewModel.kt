@@ -1,15 +1,20 @@
 package de.drvlabs.contactgrouper.groups
 
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import de.drvlabs.contactgrouper.groups.GroupMutationResult.Success
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 
 class GroupViewModel(
@@ -30,18 +35,26 @@ class GroupViewModel(
     private val mutableMessages = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val messages = mutableMessages.asSharedFlow()
 
-    suspend fun assignContactsToGroups(
-        groupIds: List<Int>,
-        contactIds: List<Long>
-    ): GroupMutationResult {
-        return handleResult(repository.assignContactsToGroups(groupIds, contactIds))
+    private val undoEvents = Channel<MembershipDelta>(Channel.CONFLATED)
+    val undoRequests = undoEvents.receiveAsFlow()
+
+    suspend fun editGroup(groupId: Int, name: String, color: Color) =
+        repository.editGroup(groupId, name, color)
+
+    suspend fun changeMemberships(edit: MembershipEdit.Bulk): GroupMutationResult = viewModelScope.async {
+        val outcome = repository.changeMemberships(edit)
+        handleResult(outcome.result)
+        outcome.undo?.let { undoEvents.send(it) }
+        if (outcome.undo != null) Success else outcome.result
+    }.await()
+
+    fun undo(delta: MembershipDelta) {
+        viewModelScope.launch { handleResult(repository.undoMemberships(delta)) }
     }
 
-    suspend fun setContactGroups(
-        contactId: Long,
-        groupIds: List<Int>
-    ): GroupMutationResult {
-        return handleResult(repository.setContactGroups(contactId, groupIds))
+    suspend fun setContactGroups(contactId: Long, groupIds: List<Int>): GroupMutationResult {
+        val edit = MembershipEdit.Replace(contactId, groupIds.toSet())
+        return handleResult(repository.changeMemberships(edit).result)
     }
 
     suspend fun removeContactFromGroup(

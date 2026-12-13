@@ -1,6 +1,7 @@
 package de.drvlabs.contactgrouper.groups
 
 import de.drvlabs.contactgrouper.AppErrorDetailsFormatter
+import kotlinx.coroutines.CancellationException
 
 internal object GroupSyncDiagnostics {
 
@@ -35,4 +36,19 @@ internal object GroupSyncDiagnostics {
         )
         throwable.printStackTrace()
     }
+}
+
+internal inline fun <T> providerCall(
+    operation: String,
+    context: Map<String, Any?> = emptyMap(),
+    block: () -> T
+): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: SecurityException) {
+    throw e
+} catch (e: Exception) {
+    GroupSyncDiagnostics.reportFailure(operation, e, context)
+    Result.failure(e)
 }

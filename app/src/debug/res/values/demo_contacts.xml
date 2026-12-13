@@ -1,0 +1,12 @@
+<resources>
+    <string name="demo_seed" translatable="false">Seed demo contacts</string>
+    <string name="demo_intro" translatable="false">Add fictional contacts and groups to this device’s address book.</string>
+    <string name="demo_permission" translatable="false">Contacts permission is required.</string>
+    <string name="demo_open" translatable="false">Open Contact Grouper</string>
+    <string name="demo_exists" translatable="false">Demo contacts are already on this device.</string>
+    <plurals name="demo_added" translatable="false">
+        <item quantity="one">Added %d demo contact.</item>
+        <item quantity="other">Added %d demo contacts.</item>
+    </plurals>
+    <string name="demo_error" translatable="false">Could not seed contacts. %1$s</string>
+</resources>

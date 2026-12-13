@@ -4,7 +4,8 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.ContentResolver
 import android.provider.ContactsContract
-import kotlinx.coroutines.CancellationException
+import android.provider.ContactsContract.Groups
+import de.drvlabs.contactgrouper.contacts.queryContacts
 
 data class ContactAccount(
     val rawContactId: Long,
@@ -32,6 +33,7 @@ interface DeviceGroupWriteGateway {
     ): Boolean
 
     suspend fun removeContactFromGroup(contactId: Long, deviceGroupId: Long): Boolean
+    suspend fun renameGroup(id: Long, oldName: String, name: String): Boolean
     suspend fun deleteGroup(deviceGroupId: Long): Boolean
 }
 
@@ -53,16 +55,7 @@ class ContactsContractDeviceGroupWriteGateway(
     }
 
     override suspend fun ensureGroup(title: String, account: ContactAccount?): Long? {
-        return providerCall(
-            operation = "ensureGroup",
-            fallback = null,
-            context = mapOf(
-                "title" to title,
-                "accountName" to account?.accountName,
-                "accountType" to account?.accountType,
-                "dataSet" to account?.dataSet
-            )
-        ) {
+        return providerCall("ensureGroup") {
             findExistingGroupId(title, account)?.let { return@providerCall it }
 
             val values = ContentValues().apply {
@@ -75,7 +68,7 @@ class ContactsContractDeviceGroupWriteGateway(
 
             val insertedUri = contentResolver.insert(ContactsContract.Groups.CONTENT_URI, values)
             insertedUri?.lastPathSegment?.toLongOrNull()
-        }
+        }.getOrNull()
     }
 
     override suspend fun addContactToGroup(
@@ -84,50 +77,43 @@ class ContactsContractDeviceGroupWriteGateway(
         cache: ContactAccountLookupCache?
     ): Boolean {
         val deviceGroupId = group.deviceGroupId ?: return false
-        if (membershipExists(contactId, deviceGroupId)) {
-            return true
-        }
-
-        val rawContacts = queryRawContacts(contactId, cache)
-        val candidateRawContact = selectRawContactForGroup(rawContacts, group) ?: return false
-
-        val values = ContentValues().apply {
-            put(ContactsContract.Data.RAW_CONTACT_ID, candidateRawContact.rawContactId)
-            put(
-                ContactsContract.Data.MIMETYPE,
-                ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE
-            )
-            put(
-                ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID,
-                deviceGroupId
-            )
-        }
-
         return providerCall(
             operation = "addContactToGroup",
-            fallback = false,
-            context = mapOf(
-                "contactId" to contactId,
-                "deviceGroupId" to deviceGroupId,
-                "groupId" to group.id,
-                "rawContactId" to candidateRawContact.rawContactId
-            )
+            context = mapOf("contactId" to contactId, "deviceGroupId" to deviceGroupId)
         ) {
+            if (membershipExists(contactId, deviceGroupId)) {
+                return@providerCall true
+            }
+
+            val rawContacts = queryRawContacts(contactId, cache)
+            val candidateRawContact = selectRawContactForGroup(rawContacts, group) ?: return@providerCall false
+
+            val values = ContentValues().apply {
+                put(ContactsContract.Data.RAW_CONTACT_ID, candidateRawContact.rawContactId)
+                put(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE
+                )
+                put(
+                    ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID,
+                    deviceGroupId
+                )
+            }
+
             contentResolver.insert(ContactsContract.Data.CONTENT_URI, values) != null
-        }
+        }.getOrDefault(false)
     }
 
     override suspend fun removeContactFromGroup(contactId: Long, deviceGroupId: Long): Boolean {
         return providerCall(
             operation = "removeContactFromGroup",
-            fallback = false,
             context = mapOf(
                 "contactId" to contactId,
                 "deviceGroupId" to deviceGroupId
             )
         ) {
             val membershipRowIds = mutableListOf<Long>()
-            contentResolver.query(
+            contentResolver.queryContacts(
                 ContactsContract.Data.CONTENT_URI,
                 arrayOf(ContactsContract.Data._ID),
                 """
@@ -141,28 +127,39 @@ class ContactsContractDeviceGroupWriteGateway(
                     deviceGroupId.toString()
                 ),
                 null
-            )?.use { cursor ->
+            ).use { cursor ->
                 val idIndex = cursor.getColumnIndexOrThrow(ContactsContract.Data._ID)
                 while (cursor.moveToNext()) {
                     membershipRowIds += cursor.getLong(idIndex)
                 }
             }
 
+            var removed = true
             membershipRowIds.forEach { rowId ->
-                contentResolver.delete(
+                val rows = contentResolver.delete(
                     ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, rowId),
                     null,
                     null
                 )
+                if (rows == 0) removed = false
             }
-            membershipRowIds.isNotEmpty()
-        }
+            removed
+        }.getOrDefault(false)
     }
+
+    override suspend fun renameGroup(id: Long, oldName: String, name: String): Boolean =
+        providerCall("renameGroup", mapOf("deviceGroupId" to id)) {
+            contentResolver.update(
+                ContentUris.withAppendedId(Groups.CONTENT_URI, id),
+                ContentValues().apply { put(Groups.TITLE, name) },
+                "${Groups.TITLE} = ? AND ${Groups.DELETED} = 0 AND ${Groups.GROUP_IS_READ_ONLY} = 0",
+                arrayOf(oldName)
+            ) == 1
+        }.getOrDefault(false)
 
     override suspend fun deleteGroup(deviceGroupId: Long): Boolean {
         return providerCall(
             operation = "deleteGroup",
-            fallback = false,
             context = mapOf("deviceGroupId" to deviceGroupId)
         ) {
             val rows = contentResolver.delete(
@@ -171,7 +168,7 @@ class ContactsContractDeviceGroupWriteGateway(
                 null
             )
             rows > 0
-        }
+        }.getOrDefault(false)
     }
 
     private fun queryRawContacts(
@@ -180,73 +177,57 @@ class ContactsContractDeviceGroupWriteGateway(
     ): List<ContactAccount> {
         cache?.accountsByContactId?.get(contactId)?.let { return it }
 
-        val accounts = providerCall(
-            operation = "queryRawContacts",
-            fallback = emptyList(),
-            context = mapOf("contactId" to contactId)
-        ) {
-            val resolvedAccounts = mutableListOf<ContactAccount>()
-            contentResolver.query(
-                ContactsContract.RawContacts.CONTENT_URI,
-                arrayOf(
-                    ContactsContract.RawContacts._ID,
-                    ContactsContract.RawContacts.ACCOUNT_NAME,
-                    ContactsContract.RawContacts.ACCOUNT_TYPE,
-                    ContactsContract.RawContacts.DATA_SET
-                ),
-                "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
-                arrayOf(contactId.toString()),
-                null
-            )?.use { cursor ->
-                val rawContactIdIndex = cursor.getColumnIndexOrThrow(ContactsContract.RawContacts._ID)
-                val accountNameIndex =
-                    cursor.getColumnIndexOrThrow(ContactsContract.RawContacts.ACCOUNT_NAME)
-                val accountTypeIndex =
-                    cursor.getColumnIndexOrThrow(ContactsContract.RawContacts.ACCOUNT_TYPE)
-                val dataSetIndex =
-                    cursor.getColumnIndexOrThrow(ContactsContract.RawContacts.DATA_SET)
+        val accounts = mutableListOf<ContactAccount>()
+        contentResolver.queryContacts(
+            ContactsContract.RawContacts.CONTENT_URI,
+            arrayOf(
+                ContactsContract.RawContacts._ID,
+                ContactsContract.RawContacts.ACCOUNT_NAME,
+                ContactsContract.RawContacts.ACCOUNT_TYPE,
+                ContactsContract.RawContacts.DATA_SET
+            ),
+            "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
+            arrayOf(contactId.toString()),
+            null
+        ).use { cursor ->
+            val rawContactIdIndex = cursor.getColumnIndexOrThrow(ContactsContract.RawContacts._ID)
+            val accountNameIndex =
+                cursor.getColumnIndexOrThrow(ContactsContract.RawContacts.ACCOUNT_NAME)
+            val accountTypeIndex =
+                cursor.getColumnIndexOrThrow(ContactsContract.RawContacts.ACCOUNT_TYPE)
+            val dataSetIndex =
+                cursor.getColumnIndexOrThrow(ContactsContract.RawContacts.DATA_SET)
 
-                while (cursor.moveToNext()) {
-                    resolvedAccounts += ContactAccount(
-                        rawContactId = cursor.getLong(rawContactIdIndex),
-                        accountName = cursor.getString(accountNameIndex),
-                        accountType = cursor.getString(accountTypeIndex),
-                        dataSet = cursor.getString(dataSetIndex)
-                    )
-                }
+            while (cursor.moveToNext()) {
+                accounts += ContactAccount(
+                    rawContactId = cursor.getLong(rawContactIdIndex),
+                    accountName = cursor.getString(accountNameIndex),
+                    accountType = cursor.getString(accountTypeIndex),
+                    dataSet = cursor.getString(dataSetIndex)
+                )
             }
-            resolvedAccounts
         }
         cache?.accountsByContactId?.put(contactId, accounts)
         return accounts
     }
 
     private fun membershipExists(contactId: Long, deviceGroupId: Long): Boolean {
-        return providerCall(
-            operation = "membershipExists",
-            fallback = false,
-            context = mapOf(
-                "contactId" to contactId,
-                "deviceGroupId" to deviceGroupId
-            )
-        ) {
-            contentResolver.query(
-                ContactsContract.Data.CONTENT_URI,
-                arrayOf(ContactsContract.Data._ID),
-                """
-                ${ContactsContract.Data.MIMETYPE} = ? AND
-                ${ContactsContract.Data.CONTACT_ID} = ? AND
-                ${ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID} = ?
-                """.trimIndent(),
-                arrayOf(
-                    ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE,
-                    contactId.toString(),
-                    deviceGroupId.toString()
-                ),
-                null
-            )?.use { cursor ->
-                cursor.moveToFirst()
-            } ?: false
+        return contentResolver.queryContacts(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data._ID),
+            """
+            ${ContactsContract.Data.MIMETYPE} = ? AND
+            ${ContactsContract.Data.CONTACT_ID} = ? AND
+            ${ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID} = ?
+            """.trimIndent(),
+            arrayOf(
+                ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE,
+                contactId.toString(),
+                deviceGroupId.toString()
+            ),
+            null
+        ).use { cursor ->
+            cursor.moveToFirst()
         }
     }
 
@@ -278,50 +259,17 @@ class ContactsContractDeviceGroupWriteGateway(
             selectionArgs += account.dataSet
         }
 
-        return providerCall(
-            operation = "findExistingGroupId",
-            fallback = null,
-            context = mapOf(
-                "title" to title,
-                "accountName" to account?.accountName,
-                "accountType" to account?.accountType,
-                "dataSet" to account?.dataSet
-            )
-        ) {
-            contentResolver.query(
-                ContactsContract.Groups.CONTENT_URI,
-                arrayOf(ContactsContract.Groups._ID),
-                selectionParts.joinToString(" AND "),
-                selectionArgs.toTypedArray(),
+        return contentResolver.queryContacts(
+            ContactsContract.Groups.CONTENT_URI,
+            arrayOf(ContactsContract.Groups._ID),
+            selectionParts.joinToString(" AND "),
+            selectionArgs.toTypedArray(),
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                cursor.getLong(cursor.getColumnIndexOrThrow(ContactsContract.Groups._ID))
+            } else {
                 null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    cursor.getLong(cursor.getColumnIndexOrThrow(ContactsContract.Groups._ID))
-                } else {
-                    null
-                }
-            }
-        }
-    }
-
-    private inline fun <T> providerCall(
-        operation: String,
-        fallback: T,
-        context: Map<String, Any?> = emptyMap(),
-        block: () -> T
-    ): T {
-        return try {
-            block()
-        } catch (throwable: Throwable) {
-            when (throwable) {
-                is CancellationException -> throw throwable
-                is SecurityException -> throw throwable
-                is Exception -> {
-                    GroupSyncDiagnostics.reportFailure(operation, throwable, context)
-                    fallback
-                }
-
-                else -> throw throwable
             }
         }
     }

@@ -1,3 +1,4 @@
+import com.android.build.api.variant.HostTestBuilder
 import org.gradle.api.GradleException
 import java.util.Properties
 
@@ -46,9 +47,8 @@ gradle.taskGraph.whenReady {
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    id("com.google.devtools.ksp")
+    alias(libs.plugins.ksp)
 }
 
 base {
@@ -57,12 +57,12 @@ base {
 
 android {
     namespace = "de.drvlabs.contactgrouper"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "de.drvlabs.contactgrouper"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = releaseVersionCode
         versionName = releaseVersionName
 
@@ -99,12 +99,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
     buildFeatures {
         compose = true
     }
+}
+
+// The Play workflow runs the unit suite against the release variant too.
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
+    it.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).enable = true
 }
 
 dependencies {
@@ -131,4 +133,18 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Keep the offline Play renderer and its Android runtime out of normal builds and tests.
+if (providers.gradleProperty("playScreenshots").isPresent) {
+    android.sourceSets["testDebug"].kotlin.directories.add("src/playScreenshots")
+    android.testOptions.unitTests.isIncludeAndroidResources = true
+    dependencies {
+        testImplementation(libs.robolectric)
+        testImplementation(libs.androidx.compose.ui.test.junit4)
+    }
+    tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        outputs.dir(layout.buildDirectory.dir("play-captures"))
+    }
 }

@@ -40,14 +40,9 @@ internal object DeviceSyncRingtonePreview {
             val winnerGroupId = RingtoneResolution.resolveWinningMembershipId(memberships) { groupId ->
                 groupsById[groupId]?.let(ringtoneUriForGroup) != null
             }
-            val winnerMembership = winnerGroupId?.let { groupId ->
-                memberships
-                    .sortedByDescending { it.assignedAt }
-                    .firstOrNull { it.groupId == groupId }
-            }
             val winnerGroup = winnerGroupId?.let(groupsById::get)
 
-            if (winnerMembership == null || winnerGroup == null) {
+            if (winnerGroup == null) {
                 val previousGroupId = existingState?.lastAppliedGroupId ?: return@forEach
                 ringtoneContactIds += contactId
                 involvedGroupIds += previousGroupId

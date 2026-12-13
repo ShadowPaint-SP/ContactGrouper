@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 
 class ContactsDataSource(
@@ -75,8 +76,10 @@ class ContactsDataSource(
             }
 
             awaitClose {
-                runCatching {
+                try {
                     unregisterObservers(observer)
+                } catch (e: RuntimeException) {
+                    android.util.Log.w("ContactsDataSource", "Could not unregister contacts observer", e)
                 }
             }
         }
@@ -93,10 +96,11 @@ class ContactsDataSource(
                             throwable = throwable,
                             operation = "fetchDetailedContacts"
                         )
-                        emptyList()
+                        if (initialLoadSucceeded.get()) null else emptyList()
                     }
                 }
             }
+            .filterNotNull()
     }
 
     suspend fun deleteContact(contactId: Long): Boolean = withContext(Dispatchers.IO) {
@@ -114,10 +118,10 @@ class ContactsDataSource(
                     appErrorReporter.report(
                         AppError.runtimeUnexpected(
                             origin = AppErrorOrigin.ContactsImport,
-                            title = "Delete Contact Failed",
-                            userMessage = "The app could not delete this contact.",
+                            title = getString(R.string.contact_delete_failed),
+                            userMessage = getString(R.string.contact_delete_error),
                             throwable = throwable,
-                            heading = "Deleting a contact failed.",
+                            heading = getString(R.string.contact_delete_heading),
                             context = mapOf("contactId" to contactId.toString())
                         )
                     )
@@ -181,13 +185,13 @@ class ContactsDataSource(
             ContactsContract.Contacts.SEND_TO_VOICEMAIL
         )
 
-        contentResolver.query(
+        contentResolver.queryContacts(
             ContactsContract.Contacts.CONTENT_URI,
             contactProjection,
             null,
             null,
             "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC"
-        )?.use { cursor ->
+        ).use { cursor ->
             val idIndex = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
             val primaryNameIndex =
                 cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
@@ -254,13 +258,7 @@ class ContactsDataSource(
             ContactsContract.Data.DATA6,
             ContactsContract.Data.DATA7,
             ContactsContract.Data.DATA8,
-            ContactsContract.Data.DATA9,
-            ContactsContract.Data.DATA10,
-            ContactsContract.Data.DATA11,
-            ContactsContract.Data.DATA12,
-            ContactsContract.Data.DATA13,
-            ContactsContract.Data.DATA14,
-            ContactsContract.Data.DATA15
+            ContactsContract.Data.DATA9
         )
 
         contactMap.keys.toList().chunked(200).forEach { chunk ->
@@ -273,13 +271,13 @@ class ContactsDataSource(
             }
             val selectionArgs = chunk.map(Long::toString) + targetMimeTypes
 
-            contentResolver.query(
+            contentResolver.queryContacts(
                 ContactsContract.Data.CONTENT_URI,
                 dataProjection,
                 selection,
                 selectionArgs.toTypedArray(),
                 null
-            )?.use { cursor ->
+            ).use { cursor ->
                 val contactIdIndex = cursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
                 val mimeTypeIndex = cursor.getColumnIndexOrThrow(ContactsContract.Data.MIMETYPE)
                 val data1Index = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA1)

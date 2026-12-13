@@ -1,13 +1,33 @@
 package de.drvlabs.contactgrouper.ui.theme
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.core.graphics.ColorUtils
+import kotlin.math.roundToInt
 import kotlin.math.pow
 
 const val MinimumReadableContrastRatio = 4.5
 
-fun visibleGroupColor(groupColor: Color, backdrop: Color): Color {
-    return groupColor.compositeOver(backdrop).copy(alpha = 1f)
+// Keep the saved hue and use the same opaque fill on every surface, including in dark mode.
+fun visibleGroupColor(groupColor: Color): Color {
+    val (hue, saturation) = groupColor.toHsl()
+    if (saturation <= 0.1f) return groupColor.copy(alpha = 1f)
+    return vibrantGroupColor(hue, saturation)
+}
+
+internal fun Color.toHsl(): FloatArray {
+    val hsl = FloatArray(3)
+    ColorUtils.RGBToHSL(
+        (red * 255).roundToInt(),
+        (green * 255).roundToInt(),
+        (blue * 255).roundToInt(),
+        hsl
+    )
+    return hsl
+}
+
+internal fun vibrantGroupColor(hue: Float, saturation: Float): Color {
+    val lightness = if (hue in 25f..65f) 0.58f else 0.46f
+    return Color.hsl(hue, saturation.coerceIn(0.7f, 0.95f), lightness)
 }
 
 fun readableContentColorFor(background: Color): Color {

@@ -46,6 +46,17 @@ class RoomGroupsRepositoryTest {
         assertEquals(GroupMutationResult.ReservedSystemGroupName, result)
     }
 
+    @Test
+    fun `large ringtone lookups stay below the SQLite parameter limit without losing contacts`() = runBlocking {
+        val contactIds = (1L..2_500L).toList()
+        val rows = contactIds.queryInBatches { ids ->
+            assertTrue(ids.size in 1..999)
+            ids
+        }
+
+        assertEquals(contactIds, rows)
+    }
+
     private class ThrowingGroupDatabase : GroupDatabase() {
         override val groupDao: GroupDao = object : GroupDao {
             override suspend fun insertGroup(group: Group): Long {
@@ -56,7 +67,7 @@ class RoomGroupsRepositoryTest {
 
             override suspend fun deleteGroup(group: Group) = error("unused")
 
-            override fun getAllGroups(): Flow<List<Group>> = emptyFlow()
+            override fun getAllGroups(): Flow<List<Group>> = kotlinx.coroutines.flow.flowOf(emptyList())
 
             override fun observeGroupById(groupId: Int): Flow<Group?> = emptyFlow()
 
@@ -147,6 +158,7 @@ class RoomGroupsRepositoryTest {
         override suspend fun removeContactFromGroup(contactId: Long, deviceGroupId: Long): Boolean =
             false
 
+        override suspend fun renameGroup(id: Long, oldName: String, name: String) = false
         override suspend fun deleteGroup(deviceGroupId: Long): Boolean = false
     }
 }
