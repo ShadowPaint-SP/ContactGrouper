@@ -20,6 +20,7 @@ class Render {
     public static void main(String[] args) throws Exception {
         var font = Font.createFont(Font.TRUETYPE_FONT, Path.of("scripts/play/assets/BricolageGrotesque-ExtraBold.ttf").toFile());
         for (String locale : new String[]{"en-US", "de-DE"}) {
+            feature(locale, font);
             for (String device : new String[]{"phone", "tablet"}) {
                 var out = Files.createDirectories(Path.of("docs/play", locale, device));
                 for (int i = 0; i < panels.length; i++) {
@@ -41,6 +42,55 @@ class Render {
                 }
             }
         }
+    }
+
+    static void feature(String locale, Font font) throws IOException {
+        boolean german = locale.equals("de-DE");
+        var image = new BufferedImage(1024, 500, BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        g.setPaint(new GradientPaint(0, 0, new Color(0x122354), 990, 490, new Color(0x3157B2)));
+        g.fillRect(0, 0, 1024, 500);
+        g.setStroke(new BasicStroke(2));
+        g.setColor(new Color(0x29B6D7FF, true));
+        for (int r = 190; r < 600; r += 21) g.drawOval(800-r, 250-r, r*2, r*2);
+
+        g.setFont(font.deriveFont(30f));
+        g.setColor(new Color(0xBCD9FF));
+        g.drawString("Contact Grouper", 74, 156);
+        g.setFont(font.deriveFont(german ? 63f : 68f));
+        g.setColor(Color.WHITE);
+        g.drawString(german ? "Ein Klingelton" : "A ringtone for", 70, 249);
+        g.setColor(new Color(0xA1F1D6));
+        g.drawString(german ? "für jede Gruppe" : "every group", 70, 322);
+
+        var names = german ? new String[]{"Familie", "Freunde", "Arbeit"} : new String[]{"Family", "Friends", "Work"};
+        int[] colors = {0xFFCE94, 0xA1F1D6, 0xD6C1FF};
+        for (int i = 0; i < 3; i++) {
+            var card = (Graphics2D) g.create();
+            card.translate(i == 1 ? 796 : 766, 137 + 113*i);
+            card.rotate(Math.toRadians((i-1)*7));
+            card.setColor(new Color(0x33102253, true));
+            card.fillRoundRect(-147, -40, 294, 96, 46, 46);
+            card.setColor(new Color(colors[i]));
+            card.fillRoundRect(-147, -48, 294, 96, 46, 46);
+            card.setColor(new Color(0x162650));
+            card.fillOval(-123, -18, 18, 18);
+            card.fillOval(-101, -14, 14, 14);
+            card.fillRoundRect(-130, 4, 32, 15, 13, 13);
+            card.fillRoundRect(-96, 4, 14, 13, 10, 10);
+            card.setFont(font.deriveFont(32f));
+            card.drawString(names[i], -65, 11);
+            card.fillPolygon(new int[]{93, 122, 122, 93}, new int[]{-16,-22,-12,-6}, 4);
+            for (int n = 0; n < 2; n++) {
+                card.fillRect(93 + n*24, -12 - n*5, 5, 28);
+                card.fillOval(81 + n*24, 9 - n*5, 17, 13);
+            }
+            card.dispose();
+        }
+        g.dispose();
+        ImageIO.write(image, "png", Path.of("docs/play", locale, locale + "-feature.png").toFile());
     }
 
     static void drawPhone(Graphics2D g, Panel panel, String headline, Font font, BufferedImage screen) {

@@ -2,6 +2,10 @@
 
 The first panel shows how to preview and change a group ringtone. The next three show the group list, bulk assignment and search. Each image uses the app's Compose screens with fictional contacts.
 
+## Feature graphics
+
+[English](en-US/en-US-feature.png) · [Deutsch](de-DE/de-DE-feature.png) · 1024 × 500 RGB PNGs. The same script regenerates both graphics and the screenshots.
+
 ## Phone previews
 
 | Ringtone | Groups | Selection | Search |
