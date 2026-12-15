@@ -10,7 +10,8 @@ enum class GroupMutationAction {
     REMOVE_MEMBERSHIP,
     CHANGE_RINGTONE,
     DELETE_GROUP,
-    SYNC_DEVICE_GROUPS
+    SYNC_DEVICE_GROUPS,
+    SYNC_RINGTONES
 }
 
 sealed interface GroupMutationResult {
@@ -52,6 +53,8 @@ fun GroupMutationResult.userMessageResId(): Int? {
             GroupMutationAction.CHANGE_RINGTONE -> R.string.mutation_change_ringtone_provider_failed
 
             GroupMutationAction.DELETE_GROUP -> R.string.mutation_delete_group_provider_failed
+
+            GroupMutationAction.SYNC_RINGTONES -> R.string.mutation_sync_ringtones_failed
 
             GroupMutationAction.SYNC_DEVICE_GROUPS -> R.string.mutation_sync_device_groups_provider_failed
         }

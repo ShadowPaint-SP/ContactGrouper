@@ -9,7 +9,8 @@ enum class DeviceSyncRingtoneMode {
     RequireConfirmation
 }
 
-data class DeviceSyncRingtoneConfirmation(
+// Each preview is a separate approval, even when two syncs involve the same IDs.
+class DeviceSyncRingtoneConfirmation(
     val contactIds: Set<Long>,
     val groupIds: Set<Int>
 ) {
@@ -24,15 +25,15 @@ data class DeviceSyncRingtoneConfirmation(
 }
 
 internal object DeviceSyncRingtonePreview {
-    fun calculate(
+    suspend fun calculate(
         contactIds: Set<Long>,
         membershipsByContact: Map<Long, List<GroupMembership>>,
         groupsById: Map<Int, Group>,
         existingStatesByContact: Map<Long, ContactRingtoneState>,
+        existingContactIds: suspend (Set<Long>) -> Set<Long>,
         ringtoneUriForGroup: (Group) -> String? = { group -> group.ringtoneUri?.toString() }
     ): DeviceSyncRingtoneConfirmation? {
-        val ringtoneContactIds = linkedSetOf<Long>()
-        val involvedGroupIds = linkedSetOf<Int>()
+        val pendingGroups = mutableMapOf<Long, Int>()
 
         contactIds.forEach { contactId ->
             val memberships = membershipsByContact[contactId].orEmpty()
@@ -44,8 +45,7 @@ internal object DeviceSyncRingtonePreview {
 
             if (winnerGroup == null) {
                 val previousGroupId = existingState?.lastAppliedGroupId ?: return@forEach
-                ringtoneContactIds += contactId
-                involvedGroupIds += previousGroupId
+                pendingGroups[contactId] = previousGroupId
                 return@forEach
             }
 
@@ -54,18 +54,19 @@ internal object DeviceSyncRingtonePreview {
                 existingState?.lastAppliedGroupId != winnerGroup.id ||
                     existingState.lastAppliedRingtoneUri != winnerRingtoneUri
             if (needsUpdate) {
-                ringtoneContactIds += contactId
-                involvedGroupIds += winnerGroup.id
+                pendingGroups[contactId] = winnerGroup.id
             }
         }
 
-        if (ringtoneContactIds.isEmpty()) {
-            return null
-        }
+        if (pendingGroups.isEmpty()) return null
 
+        // An applied ringtone can outlive a deleted or merged Android contact.
+        // Keep the original ringtone in case the contact is only temporarily unavailable.
+        val available = existingContactIds(pendingGroups.keys)
+        if (available.isEmpty()) return null
         return DeviceSyncRingtoneConfirmation(
-            contactIds = ringtoneContactIds,
-            groupIds = involvedGroupIds
+            contactIds = available,
+            groupIds = available.mapTo(mutableSetOf(), pendingGroups::getValue)
         )
     }
 }
@@ -81,39 +82,32 @@ internal class DeviceSyncRingtoneConfirmationController(
 
     suspend fun handleDeviceSync(mode: DeviceSyncRingtoneMode): GroupMutationResult {
         val preview = loadPendingPreview()
-        if (preview == null) {
-            mutablePendingConfirmation.value = null
-            return GroupMutationResult.Success
-        }
-
         return when (mode) {
-            DeviceSyncRingtoneMode.ApplyImmediately -> {
-                mutablePendingConfirmation.value = null
-                if (applyRingtoneChanges(preview.contactIds)) {
-                    GroupMutationResult.Success
-                } else {
-                    GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_DEVICE_GROUPS)
-                }
-            }
-
             DeviceSyncRingtoneMode.RequireConfirmation -> {
                 mutablePendingConfirmation.value = preview
                 GroupMutationResult.Success
             }
+            DeviceSyncRingtoneMode.ApplyImmediately -> {
+                mutablePendingConfirmation.value = null
+                if (preview == null) GroupMutationResult.Success else apply(preview)
+            }
         }
     }
 
-    suspend fun acceptPending(): GroupMutationResult {
-        val preview = mutablePendingConfirmation.value ?: return GroupMutationResult.Success
+    suspend fun acceptPending(shown: DeviceSyncRingtoneConfirmation): GroupMutationResult {
+        if (!mutablePendingConfirmation.compareAndSet(shown, null)) return GroupMutationResult.Success
+        return apply(shown)
+    }
+
+    private suspend fun apply(preview: DeviceSyncRingtoneConfirmation): GroupMutationResult {
         return if (applyRingtoneChanges(preview.contactIds)) {
-            mutablePendingConfirmation.value = null
             GroupMutationResult.Success
         } else {
-            GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_DEVICE_GROUPS)
+            GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_RINGTONES)
         }
     }
 
-    fun cancelPending() {
-        mutablePendingConfirmation.value = null
+    fun cancelPending(shown: DeviceSyncRingtoneConfirmation) {
+        mutablePendingConfirmation.compareAndSet(shown, null)
     }
 }

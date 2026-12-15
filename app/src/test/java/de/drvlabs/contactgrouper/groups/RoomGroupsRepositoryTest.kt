@@ -136,6 +136,8 @@ class RoomGroupsRepositoryTest {
     }
 
     private object NoOpContactRingtoneGateway : ContactRingtoneGateway {
+        override suspend fun existingContactIds(contactIds: Set<Long>) = contactIds
+
         override suspend fun getCurrentRingtone(contactId: Long): String? = null
 
         override suspend fun applyRingtone(contactId: Long, ringtoneUri: String?): Boolean = true

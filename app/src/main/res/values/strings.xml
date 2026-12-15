@@ -168,6 +168,7 @@
     <string name="mutation_remove_membership_provider_failed">The contact was updated in the app, but device contact syncing failed.</string>
     <string name="mutation_change_ringtone_provider_failed">The group ringtone was saved, but applying it to contacts failed.</string>
     <string name="mutation_delete_group_provider_failed">Deleting the group from device contacts failed.</string>
+    <string name="mutation_sync_ringtones_failed">Groups synced. Some contact ringtones couldn’t be updated. Try syncing again.</string>
     <string name="mutation_sync_device_groups_provider_failed">Syncing device contact groups failed.</string>
     <string name="edit_group">Edit group</string>
     <string name="add_color">Add color</string>

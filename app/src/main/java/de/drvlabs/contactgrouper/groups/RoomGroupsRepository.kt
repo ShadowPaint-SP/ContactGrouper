@@ -9,6 +9,9 @@ import de.drvlabs.contactgrouper.AppErrorReporter
 import de.drvlabs.contactgrouper.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -252,12 +255,21 @@ class RoomGroupsRepository(
     }
 
     override suspend fun syncDeviceGroups(
-        snapshot: DeviceGroupSnapshot,
-        ringtoneMode: DeviceSyncRingtoneMode
+        source: DeviceGroupSource,
+        ringtoneMode: () -> DeviceSyncRingtoneMode
     ): GroupMutationResult {
-        return runMutation(GroupMutationAction.SYNC_DEVICE_GROUPS) {
-            val importableSnapshot = snapshot.withoutReservedSystemGroups()
+        // Reading before a pending edit commits can replay stale memberships or group names.
+        return mutationLock.withLock {
+            val snapshot = source.loadSnapshot()
+            applyDeviceSnapshot(snapshot.withoutReservedSystemGroups(), ringtoneMode)
+        }
+    }
 
+    private suspend fun applyDeviceSnapshot(
+        importableSnapshot: DeviceGroupSnapshot,
+        ringtoneMode: () -> DeviceSyncRingtoneMode
+    ): GroupMutationResult {
+        return handleMutationErrors(GroupMutationAction.SYNC_DEVICE_GROUPS) {
             database.withTransaction {
                 val groupDao = database.groupDao
                 val membershipDao = database.membershipDao
@@ -380,18 +392,18 @@ class RoomGroupsRepository(
                     }
             }
 
-            deviceSyncRingtoneConfirmationController.handleDeviceSync(ringtoneMode)
+            deviceSyncRingtoneConfirmationController.handleDeviceSync(ringtoneMode())
         }
     }
 
-    override suspend fun acceptPendingDeviceSyncRingtoneChanges(): GroupMutationResult {
-        return runMutation(GroupMutationAction.SYNC_DEVICE_GROUPS) {
-            deviceSyncRingtoneConfirmationController.acceptPending()
+    override suspend fun acceptPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation): GroupMutationResult {
+        return runMutation(GroupMutationAction.SYNC_RINGTONES) {
+            deviceSyncRingtoneConfirmationController.acceptPending(shown)
         }
     }
 
-    override fun cancelPendingDeviceSyncRingtoneChanges() {
-        deviceSyncRingtoneConfirmationController.cancelPending()
+    override fun cancelPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation) {
+        deviceSyncRingtoneConfirmationController.cancelPending(shown)
     }
 
     private suspend fun loadPendingDeviceSyncRingtoneConfirmation(): DeviceSyncRingtoneConfirmation? {
@@ -408,7 +420,8 @@ class RoomGroupsRepository(
             contactIds = contactIds,
             membershipsByContact = data.membershipsByContact,
             groupsById = data.groupsById,
-            existingStatesByContact = data.statesByContact
+            existingStatesByContact = data.statesByContact,
+            existingContactIds = ringtoneGateway::existingContactIds
         )
     }
 
@@ -435,12 +448,16 @@ class RoomGroupsRepository(
         val data = loadRingtoneData(contactIds)
         var allUpdatesSucceeded = true
         contactIds.forEach { contactId ->
-            val updated = refreshRingtone(
-                contactId = contactId,
-                memberships = data.membershipsByContact[contactId].orEmpty(),
-                groupsById = data.groupsById,
-                existingState = data.statesByContact[contactId]
-            )
+            currentCoroutineContext().ensureActive()
+            // Finish one provider write and its Room record together, then honour cancellation.
+            val updated = withContext(NonCancellable) {
+                refreshRingtone(
+                    contactId = contactId,
+                    memberships = data.membershipsByContact[contactId].orEmpty(),
+                    groupsById = data.groupsById,
+                    existingState = data.statesByContact[contactId]
+                )
+            }
             allUpdatesSucceeded = allUpdatesSucceeded && updated
         }
         return allUpdatesSucceeded
@@ -457,19 +474,8 @@ class RoomGroupsRepository(
 
         if (winner == null) {
             if (existingState?.lastAppliedGroupId != null) {
-                val applied = ringtoneGateway.applyRingtone(
-                    contactId,
-                    existingState.baselineRingtoneUri
-                )
-                if (!applied) {
-                    return false
-                }
-                stateDao.upsert(
-                    existingState.copy(
-                        lastAppliedGroupId = null,
-                        lastAppliedRingtoneUri = null
-                    )
-                )
+                val restored = ringtoneGateway.restoreRingtone(existingState) ?: return false
+                stateDao.upsert(restored)
             }
             return true
         }
@@ -569,8 +575,17 @@ class RoomGroupsRepository(
         providerFailureAction: GroupMutationAction? = null,
         block: suspend () -> GroupMutationResult
     ): GroupMutationResult {
+        return withContext(Dispatchers.IO) {
+            mutationLock.withLock { handleMutationErrors(providerFailureAction, block) }
+        }
+    }
+
+    private suspend fun handleMutationErrors(
+        providerFailureAction: GroupMutationAction?,
+        block: suspend () -> GroupMutationResult
+    ): GroupMutationResult {
         return try {
-            withContext(Dispatchers.IO) { mutationLock.withLock { block() } }
+            block()
         } catch (throwable: Throwable) {
             when (throwable) {
                 is CancellationException -> throw throwable

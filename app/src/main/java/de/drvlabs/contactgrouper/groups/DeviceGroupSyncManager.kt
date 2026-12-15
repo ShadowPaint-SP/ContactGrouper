@@ -14,13 +14,13 @@ import de.drvlabs.contactgrouper.settings.AppSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class DeviceGroupSyncManager(
@@ -55,24 +55,35 @@ class DeviceGroupSyncManager(
     }
 ) {
     private var scope: CoroutineScope? = null
-    private var syncJob: Job? = null
-    private var started = false
     private var observer: ContentObserver? = null
-    private val syncMutex = Mutex()
 
-    fun start() {
-        if (started) {
-            return
-        }
-        started = true
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val contentObserver = contentObserverFactory {
-            scheduleSync()
-        }
+    @OptIn(FlowPreview::class)
+    fun start(onRingtoneSyncFailure: () -> Unit = {}) {
+        if (scope != null) return
+        val activeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = activeScope
+        // Ringtone writes can trigger our observer. Queue a refresh without cancelling
+        // the sync between updating Android and saving the original ringtone in Room.
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        val contentObserver = contentObserverFactory { changes.trySend(Unit) }
         observer = contentObserver
         try {
             registerObservers(contentObserver)
-            scheduleSync(immediate = true, errorKind = AppErrorKind.StartupFatal)
+            activeScope.launch {
+                suspend fun sync(kind: AppErrorKind, operation: String) {
+                    val result = performSync(kind, operation)
+                    if (result is GroupMutationResult.ProviderWriteFailed &&
+                        result.action == GroupMutationAction.SYNC_RINGTONES
+                    ) {
+                        onRingtoneSyncFailure()
+                    }
+                }
+
+                sync(AppErrorKind.StartupFatal, "startupSync")
+                changes.receiveAsFlow().debounce(400).collect {
+                    sync(AppErrorKind.RuntimeUnexpected, "observerSync")
+                }
+            }
         } catch (throwable: Throwable) {
             reportSyncFailure(
                 throwable = throwable,
@@ -83,12 +94,6 @@ class DeviceGroupSyncManager(
     }
 
     fun stop() {
-        if (!started) {
-            return
-        }
-        started = false
-        syncJob?.cancel()
-        syncJob = null
         observer?.let {
             try {
                 unregisterObserver(it)
@@ -102,28 +107,10 @@ class DeviceGroupSyncManager(
     }
 
     suspend fun syncNow(): GroupMutationResult {
-        syncJob?.cancel()
         return withContext(Dispatchers.IO) {
             performSync(
                 errorKind = AppErrorKind.RuntimeUnexpected,
                 operation = "manualSync"
-            )
-        }
-    }
-
-    private fun scheduleSync(
-        immediate: Boolean = false,
-        errorKind: AppErrorKind = AppErrorKind.RuntimeUnexpected
-    ) {
-        val activeScope = scope ?: return
-        syncJob?.cancel()
-        syncJob = activeScope.launch {
-            if (!immediate) {
-                delay(400)
-            }
-            performSync(
-                errorKind = errorKind,
-                operation = if (immediate) "startupSync" else "observerSync"
             )
         }
     }
@@ -133,17 +120,12 @@ class DeviceGroupSyncManager(
         operation: String
     ): GroupMutationResult {
         return try {
-            syncMutex.withLock {
-                repository.syncDeviceGroups(
-                    snapshot = source.loadSnapshot(),
-                    ringtoneMode = if (
-                        settingsRepository.settings.value.autoSyncDeviceGroupChanges
-                    ) {
-                        DeviceSyncRingtoneMode.ApplyImmediately
-                    } else {
-                        DeviceSyncRingtoneMode.RequireConfirmation
-                    }
-                )
+            repository.syncDeviceGroups(source) {
+                if (settingsRepository.settings.value.autoSyncDeviceGroupChanges) {
+                    DeviceSyncRingtoneMode.ApplyImmediately
+                } else {
+                    DeviceSyncRingtoneMode.RequireConfirmation
+                }
             }
         } catch (throwable: Throwable) {
             when (throwable) {

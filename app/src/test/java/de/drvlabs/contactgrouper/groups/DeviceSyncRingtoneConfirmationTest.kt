@@ -9,7 +9,7 @@ import org.junit.Test
 class DeviceSyncRingtoneConfirmationTest {
 
     @Test
-    fun `preview counts ringtone contacts and involved groups`() {
+    fun `preview counts ringtone contacts and involved groups`() = runBlocking {
         val preview = DeviceSyncRingtonePreview.calculate(
             contactIds = setOf(10L, 11L, 12L, 13L),
             membershipsByContact = mapOf(
@@ -68,6 +68,7 @@ class DeviceSyncRingtoneConfirmationTest {
                     lastAppliedRingtoneUri = "ringtone-2"
                 )
             ),
+            existingContactIds = { it },
             ringtoneUriForGroup = { group -> "ringtone-${group.id}" }
         )
 
@@ -80,7 +81,7 @@ class DeviceSyncRingtoneConfirmationTest {
     }
 
     @Test
-    fun `preview is empty when no contact ringtone would change`() {
+    fun `preview is empty when no contact ringtone would change`() = runBlocking {
         val preview = DeviceSyncRingtonePreview.calculate(
             contactIds = setOf(20L),
             membershipsByContact = mapOf(
@@ -102,10 +103,80 @@ class DeviceSyncRingtoneConfirmationTest {
                     lastAppliedRingtoneUri = "ringtone-3"
                 )
             ),
+            existingContactIds = { it },
             ringtoneUriForGroup = { group -> "ringtone-${group.id}" }
         )
 
         assertNull(preview)
+    }
+
+    @Test
+    fun `sync skips missing contacts but restores existing former group members`() = runBlocking {
+        val states = mapOf(
+            10L to ContactRingtoneState(10L, "original", 1, "family"),
+            11L to ContactRingtoneState(11L, null, 2, "friends")
+        )
+        for (mode in DeviceSyncRingtoneMode.entries) {
+            val writes = mutableListOf<Long>()
+            val controller = DeviceSyncRingtoneConfirmationController(
+                loadPendingPreview = {
+                    DeviceSyncRingtonePreview.calculate(
+                        contactIds = states.keys,
+                        membershipsByContact = emptyMap(),
+                        groupsById = emptyMap(),
+                        existingStatesByContact = states,
+                        existingContactIds = { it - 10L }
+                    )
+                },
+                applyRingtoneChanges = { ids ->
+                    writes += ids
+                    10L !in ids
+                }
+            )
+
+            assertEquals(GroupMutationResult.Success, controller.handleDeviceSync(mode))
+            if (mode == DeviceSyncRingtoneMode.RequireConfirmation) {
+                val preview = checkNotNull(controller.pendingConfirmation.value)
+                assertEquals(setOf(11L), preview.contactIds)
+                assertEquals(setOf(2), preview.groupIds)
+                assertEquals(GroupMutationResult.Success, controller.acceptPending(preview))
+            }
+            assertNull(controller.pendingConfirmation.value)
+            assertEquals(listOf(11L), writes)
+        }
+    }
+
+    @Test
+    fun `a rejected ringtone write closes the accepted prompt and reports a ringtone failure`() = runBlocking {
+        val controller = DeviceSyncRingtoneConfirmationController(
+            loadPendingPreview = { DeviceSyncRingtoneConfirmation(setOf(10L), setOf(1)) },
+            applyRingtoneChanges = { false }
+        )
+        val failure = GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_RINGTONES)
+
+        controller.handleDeviceSync(DeviceSyncRingtoneMode.RequireConfirmation)
+        val shown = checkNotNull(controller.pendingConfirmation.value)
+        assertEquals(failure, controller.acceptPending(shown))
+        assertNull(controller.pendingConfirmation.value)
+        assertEquals(failure, controller.handleDeviceSync(DeviceSyncRingtoneMode.ApplyImmediately))
+    }
+
+    @Test
+    fun `an older dialog cannot approve or dismiss a replacement batch`() = runBlocking {
+        val shown = DeviceSyncRingtoneConfirmation(setOf(10L), setOf(1))
+        val replacement = DeviceSyncRingtoneConfirmation(setOf(11L), setOf(1))
+        var preview = shown
+        val controller = DeviceSyncRingtoneConfirmationController(
+            loadPendingPreview = { preview },
+            applyRingtoneChanges = { error("Unconfirmed batch") }
+        )
+        controller.handleDeviceSync(DeviceSyncRingtoneMode.RequireConfirmation)
+        preview = replacement
+        controller.handleDeviceSync(DeviceSyncRingtoneMode.RequireConfirmation)
+
+        controller.acceptPending(shown)
+        controller.cancelPending(shown)
+        assertEquals(replacement, controller.pendingConfirmation.value)
     }
 
     @Test
@@ -129,7 +200,7 @@ class DeviceSyncRingtoneConfirmationTest {
         )
         assertEquals(confirmation, controller.pendingConfirmation.value)
 
-        controller.cancelPending()
+        controller.cancelPending(confirmation)
 
         assertNull(controller.pendingConfirmation.value)
         assertEquals(emptyList<Set<Long>>(), appliedContacts)
@@ -157,7 +228,7 @@ class DeviceSyncRingtoneConfirmationTest {
         )
 
         controller.handleDeviceSync(DeviceSyncRingtoneMode.RequireConfirmation)
-        val result = controller.acceptPending()
+        val result = controller.acceptPending(confirmation)
 
         assertEquals(GroupMutationResult.Success, result)
         assertNull(controller.pendingConfirmation.value)

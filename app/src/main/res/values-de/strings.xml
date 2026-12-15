@@ -168,6 +168,7 @@
     <string name="mutation_remove_membership_provider_failed">Der Kontakt wurde in der App aktualisiert, aber die Synchronisierung mit den Gerätekontakten ist fehlgeschlagen.</string>
     <string name="mutation_change_ringtone_provider_failed">Der Gruppenklingelton wurde gespeichert, aber das Anwenden auf Kontakte ist fehlgeschlagen.</string>
     <string name="mutation_delete_group_provider_failed">Das Löschen der Gruppe aus den Gerätekontakten ist fehlgeschlagen.</string>
+    <string name="mutation_sync_ringtones_failed">Gruppen synchronisiert. Einige Klingeltöne konnten nicht aktualisiert werden. Versuche die Synchronisierung erneut.</string>
     <string name="mutation_sync_device_groups_provider_failed">Die Synchronisierung der Gerätekontaktgruppen ist fehlgeschlagen.</string>
     <string name="edit_group">Gruppe bearbeiten</string>
     <string name="add_color">Farbe hinzufügen</string>

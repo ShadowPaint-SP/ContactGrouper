@@ -83,12 +83,12 @@ class GroupViewModel(
         )
     }
 
-    suspend fun acceptPendingDeviceSyncRingtoneChanges(): GroupMutationResult {
-        return handleResult(repository.acceptPendingDeviceSyncRingtoneChanges())
+    suspend fun acceptPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation): GroupMutationResult {
+        return handleResult(repository.acceptPendingDeviceSyncRingtoneChanges(shown))
     }
 
-    fun cancelPendingDeviceSyncRingtoneChanges() {
-        repository.cancelPendingDeviceSyncRingtoneChanges()
+    fun cancelPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation) {
+        repository.cancelPendingDeviceSyncRingtoneChanges(shown)
     }
 
     companion object {
