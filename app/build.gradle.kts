@@ -134,6 +134,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.coil.compose)
     testImplementation(libs.junit)
+    add("testDebugImplementation", libs.robolectric)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -142,16 +143,19 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
-// Keep the offline Play renderer and its Android runtime out of normal builds and tests.
+// Run the Room and activity recreation checks in the normal debug test suite.
+android.testOptions.unitTests.isIncludeAndroidResources = true
+tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+}
+
+// The Play renderer is only needed when generating store screenshots.
 if (providers.gradleProperty("playScreenshots").isPresent) {
     android.sourceSets["testDebug"].kotlin.directories.add("src/playScreenshots")
-    android.testOptions.unitTests.isIncludeAndroidResources = true
     dependencies {
-        testImplementation(libs.robolectric)
         testImplementation(libs.androidx.compose.ui.test.junit4)
     }
     tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
-        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
         outputs.dir(layout.buildDirectory.dir("play-captures"))
     }
 }

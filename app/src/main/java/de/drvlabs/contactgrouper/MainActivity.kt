@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun bootstrapApp(appErrorReporter: AppErrorReporter): MainActivityBootstrap {
+    internal fun bootstrapApp(appErrorReporter: AppErrorReporter): MainActivityBootstrap {
         // The sync manager must share the retained screen models' repository after rotation.
         val appContainer = ViewModelProvider(this, viewModelFactory {
             initializer { AppDependencies(AppContainer(applicationContext, appErrorReporter)) }

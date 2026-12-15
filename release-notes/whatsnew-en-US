@@ -1,1 +1,1 @@
-Contact Grouper is now available in more languages through Google Play’s automatic translations.
+Fixed problems with manual sync and syncing at startup. Deleted contacts no longer block ringtone updates. When you remove a contact from a group, the app now preserves any newer ringtone you chose in Android Contacts.

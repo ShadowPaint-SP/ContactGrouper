@@ -13,15 +13,23 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class RoomDeviceSyncTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val db = Room.inMemoryDatabaseBuilder(context, GroupDatabase::class.java).build()
     private var title = "Family"
     private val renameStarted = CompletableDeferred<Unit>()
     private val finishRename = CompletableDeferred<Unit>()
+    private val contacts = mutableMapOf<Long, String?>(10L to "original", 11L to "original")
+    private var rejectWriteFor: Long? = null
     private val writes = mutableListOf<Long>()
     private var afterWrite: suspend () -> Unit = {}
 
@@ -33,11 +41,13 @@ class RoomDeviceSyncTest {
     }
 
     private val ringtones = object : ContactRingtoneGateway {
-        override suspend fun existingContactIds(contactIds: Set<Long>) = contactIds
-        override suspend fun getCurrentRingtone(contactId: Long) = "original"
+        override suspend fun existingContactIds(contactIds: Set<Long>) = contactIds.intersect(contacts.keys)
+        override suspend fun getCurrentRingtone(contactId: Long) = contacts.getValue(contactId)
 
         override suspend fun applyRingtone(contactId: Long, ringtoneUri: String?): Boolean {
             writes += contactId
+            if (contactId == rejectWriteFor || contactId !in contacts) return false
+            contacts[contactId] = ringtoneUri
             afterWrite()
             return true
         }
@@ -95,5 +105,44 @@ class RoomDeviceSyncTest {
         val state = db.contactRingtoneStateDao.getAppliedStates().single()
         assertEquals(listOf(state.contactId), writes)
         assertEquals("original", state.baselineRingtoneUri)
+    }
+
+    @Test
+    fun missingFormerMemberIsSkippedAndItsOriginalIsRestoredWhenItReturns() = runBlocking {
+        db.contactRingtoneStateDao.upsert(ContactRingtoneState(12, "personal", 1, "content://tones/1"))
+        val pending = repository.pendingDeviceSyncRingtoneConfirmation
+        assertEquals(GroupMutationResult.Success, repository.syncDeviceGroups(source) {
+            DeviceSyncRingtoneMode.RequireConfirmation
+        })
+        val shown = checkNotNull(pending.value)
+        assertEquals(setOf(10L, 11L), shown.contactIds)
+        assertEquals(GroupMutationResult.Success, repository.acceptPendingDeviceSyncRingtoneChanges(shown))
+        assertNull(pending.value)
+        assertEquals(setOf(10L, 11L), writes.toSet())
+
+        contacts[12L] = "content://tones/1"
+        writes.clear()
+        assertEquals(GroupMutationResult.Success, repository.syncDeviceGroups(source) {
+            DeviceSyncRingtoneMode.ApplyImmediately
+        })
+        assertEquals(listOf(12L), writes)
+        assertEquals("personal", contacts[12L])
+    }
+
+    @Test
+    fun partialFailureRetriesOnlyTheOutstandingRingtone() = runBlocking {
+        rejectWriteFor = 11L
+        val result = repository.syncDeviceGroups(source) { DeviceSyncRingtoneMode.ApplyImmediately }
+        assertEquals(GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_RINGTONES), result)
+        assertEquals("content://tones/1", contacts[10L])
+        assertEquals("original", contacts[11L])
+
+        rejectWriteFor = null
+        writes.clear()
+        assertEquals(GroupMutationResult.Success, repository.syncDeviceGroups(source) {
+            DeviceSyncRingtoneMode.ApplyImmediately
+        })
+        assertEquals(listOf(11L), writes)
+        assertEquals("content://tones/1", contacts[11L])
     }
 }
