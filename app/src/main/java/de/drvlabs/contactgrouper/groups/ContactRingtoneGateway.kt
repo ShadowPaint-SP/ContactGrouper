@@ -6,6 +6,7 @@ import android.provider.ContactsContract
 import de.drvlabs.contactgrouper.contacts.queryContacts
 
 interface ContactRingtoneGateway {
+    suspend fun existingContactIds(contactIds: Set<Long>): Set<Long>
     suspend fun getCurrentRingtone(contactId: Long): String?
     suspend fun applyRingtone(contactId: Long, ringtoneUri: String?): Boolean
 }
@@ -13,6 +14,19 @@ interface ContactRingtoneGateway {
 class AndroidContactRingtoneGateway(
     private val contentResolver: ContentResolver
 ) : ContactRingtoneGateway {
+
+    override suspend fun existingContactIds(contactIds: Set<Long>): Set<Long> =
+        contactIds.queryInBatches { ids ->
+            contentResolver.queryContacts(
+                ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(ContactsContract.Contacts._ID),
+                "${ContactsContract.Contacts._ID} IN (${ids.joinToString { "?" }})",
+                ids.map(Long::toString).toTypedArray(),
+                null
+            ).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+            }
+        }.toSet()
 
     override suspend fun getCurrentRingtone(contactId: Long): String? {
         return contentResolver.queryContacts(
@@ -50,21 +64,32 @@ class AndroidContactRingtoneGateway(
     }
 }
 
-// A successful null read means the contact originally used the system default.
-// If we cannot read the original, skip this contact so we can still restore it later.
+// A null ringtone means the system default. A failed read must never overwrite it.
+private suspend fun ContactRingtoneGateway.readRingtone(contactId: Long) =
+    providerCall("getCurrentRingtone", mapOf("contactId" to contactId)) {
+        getCurrentRingtone(contactId)
+    }
+
+internal suspend fun ContactRingtoneGateway.restoreRingtone(
+    state: ContactRingtoneState
+): ContactRingtoneState? {
+    val current = readRingtone(state.contactId).getOrElse { return null }
+    // A newer choice in Android Contacts takes precedence over our saved original.
+    if (current != state.lastAppliedRingtoneUri) return ContactRingtoneState(state.contactId, current)
+    if (!applyRingtone(state.contactId, state.baselineRingtoneUri)) return null
+    return ContactRingtoneState(state.contactId, state.baselineRingtoneUri)
+}
+
 internal suspend fun ContactRingtoneGateway.applyGroupRingtone(
     contactId: Long,
     groupId: Int,
     ringtoneUri: String,
     existingState: ContactRingtoneState?
 ): ContactRingtoneState? {
-    val baseline = if (existingState?.lastAppliedGroupId == null) {
-        providerCall("getCurrentRingtone", mapOf("contactId" to contactId)) {
-            getCurrentRingtone(contactId)
-        }.getOrElse { return null }
-    } else {
-        existingState.baselineRingtoneUri
-    }
+    val current = readRingtone(contactId).getOrElse { return null }
+    val baseline = if (existingState?.lastAppliedGroupId != null &&
+        current == existingState.lastAppliedRingtoneUri
+    ) existingState.baselineRingtoneUri else current
     if (!applyRingtone(contactId, ringtoneUri)) return null
     return ContactRingtoneState(
         contactId = contactId,

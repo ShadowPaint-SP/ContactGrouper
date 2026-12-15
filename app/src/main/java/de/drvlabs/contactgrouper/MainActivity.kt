@@ -46,7 +46,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -129,11 +132,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun bootstrapApp(appErrorReporter: AppErrorReporter): MainActivityBootstrap {
-        val appContainer = AppContainer(
-            context = applicationContext,
-            appErrorReporter = appErrorReporter
-        )
+    internal fun bootstrapApp(appErrorReporter: AppErrorReporter): MainActivityBootstrap {
+        // The sync manager must share the retained screen models' repository after rotation.
+        val appContainer = ViewModelProvider(this, viewModelFactory {
+            initializer { AppDependencies(AppContainer(applicationContext, appErrorReporter)) }
+        })[AppDependencies::class.java].container
         val contactsViewModel = ViewModelProvider(
             this,
             ContactsViewModel.factory(
@@ -158,6 +161,8 @@ class MainActivity : ComponentActivity() {
         )
     }
 }
+
+private class AppDependencies(val container: AppContainer) : ViewModel()
 
 internal data class MainActivityBootstrap(
     val appContainer: AppContainer,
@@ -251,7 +256,9 @@ private fun MainActivityContent(
         }
 
         DisposableEffect(permissionState.hasPermission) {
-            appContainer.deviceGroupSyncManager.start()
+            appContainer.deviceGroupSyncManager.start {
+                coroutineScope.launch { showMessage(R.string.mutation_sync_ringtones_failed) }
+            }
             onDispose {
                 appContainer.deviceGroupSyncManager.stop()
             }
@@ -464,10 +471,10 @@ private fun MainActivityContent(
         pendingDeviceSyncRingtoneConfirmation?.let { confirmation ->
             DeviceSyncRingtoneConfirmationDialog(
                 confirmation = confirmation,
-                onCancel = groupViewModel::cancelPendingDeviceSyncRingtoneChanges,
+                onCancel = { groupViewModel.cancelPendingDeviceSyncRingtoneChanges(confirmation) },
                 onAccept = {
                     coroutineScope.launch {
-                        groupViewModel.acceptPendingDeviceSyncRingtoneChanges()
+                        groupViewModel.acceptPendingDeviceSyncRingtoneChanges(confirmation)
                     }
                 }
             )

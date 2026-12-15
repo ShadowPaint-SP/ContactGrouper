@@ -19,9 +19,9 @@ interface GroupsRepository {
     suspend fun changeGroupRingtone(groupId: Int, ringtoneUri: Uri?): GroupMutationResult
     suspend fun deleteGroup(groupId: Int): GroupMutationResult
     suspend fun syncDeviceGroups(
-        snapshot: DeviceGroupSnapshot,
-        ringtoneMode: DeviceSyncRingtoneMode
+        source: DeviceGroupSource,
+        ringtoneMode: () -> DeviceSyncRingtoneMode
     ): GroupMutationResult
-    suspend fun acceptPendingDeviceSyncRingtoneChanges(): GroupMutationResult
-    fun cancelPendingDeviceSyncRingtoneChanges()
+    suspend fun acceptPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation): GroupMutationResult
+    fun cancelPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation)
 }

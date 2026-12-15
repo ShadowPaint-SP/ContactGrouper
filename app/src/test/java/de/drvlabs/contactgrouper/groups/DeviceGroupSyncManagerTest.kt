@@ -7,12 +7,16 @@ import de.drvlabs.contactgrouper.AppErrorOrigin
 import de.drvlabs.contactgrouper.AppErrorReporter
 import de.drvlabs.contactgrouper.settings.AppSettings
 import de.drvlabs.contactgrouper.settings.AppSettingsRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +77,48 @@ class DeviceGroupSyncManagerTest {
             GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_DEVICE_GROUPS),
             syncManager.syncNow()
         )
+    }
+
+    @Test
+    fun `a contact change during startup lets the ringtone write finish before resyncing`() = runBlocking {
+        lateinit var notifyChange: () -> Unit
+        val startupActive = CompletableDeferred<Boolean>()
+        val resynced = CompletableDeferred<Unit>()
+        val failureReported = CompletableDeferred<Unit>()
+        val manager = DeviceGroupSyncManager(
+            contentResolver = noOpContentResolver(),
+            source = object : DeviceGroupSource {
+                override suspend fun loadSnapshot() = DeviceGroupSnapshot(emptyList(), emptyList())
+            },
+            repository = FakeGroupsRepository { _, _ ->
+                if (!startupActive.isCompleted) {
+                    notifyChange()
+                    startupActive.complete(currentCoroutineContext().isActive)
+                    GroupMutationResult.ProviderWriteFailed(GroupMutationAction.SYNC_RINGTONES)
+                } else {
+                    resynced.complete(Unit)
+                    GroupMutationResult.Success
+                }
+            },
+            settingsRepository = FakeSettingsRepository(AppSettings(autoSyncDeviceGroupChanges = true)),
+            contentObserverFactory = { onChange ->
+                notifyChange = onChange
+                object : ContentObserver(null) {}
+            },
+            registerObservers = {},
+            unregisterObserver = {}
+        )
+
+        manager.start { failureReported.complete(Unit) }
+        try {
+            withTimeout(3_000) {
+                assertTrue("Startup sync was cancelled by the contact change", startupActive.await())
+                failureReported.await()
+                resynced.await()
+            }
+        } finally {
+            manager.stop()
+        }
     }
 
     @Test
@@ -201,17 +247,17 @@ class DeviceGroupSyncManagerTest {
         }
 
         override suspend fun syncDeviceGroups(
-            snapshot: DeviceGroupSnapshot,
-            ringtoneMode: DeviceSyncRingtoneMode
+            source: DeviceGroupSource,
+            ringtoneMode: () -> DeviceSyncRingtoneMode
         ): GroupMutationResult {
-            return syncBlock(snapshot, ringtoneMode)
+            return syncBlock(source.loadSnapshot(), ringtoneMode())
         }
 
-        override suspend fun acceptPendingDeviceSyncRingtoneChanges(): GroupMutationResult {
+        override suspend fun acceptPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation): GroupMutationResult {
             error("unused")
         }
 
-        override fun cancelPendingDeviceSyncRingtoneChanges() = Unit
+        override fun cancelPendingDeviceSyncRingtoneChanges(shown: DeviceSyncRingtoneConfirmation) = Unit
     }
 
     private class FakeSettingsRepository(
