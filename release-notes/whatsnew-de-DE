@@ -1,1 +1,1 @@
-Wir haben Probleme bei der manuellen Synchronisierung und beim App-Start behoben. Gelöschte Kontakte blockieren keine Klingeltonänderungen mehr. Wenn du einen Kontakt aus einer Gruppe entfernst, bleibt ein inzwischen in der Kontakte-App gewählter Klingelton erhalten.
+Contact Grouper hat ein neues App-Symbol mit fünf Figuren. Wenn keine dynamischen Systemfarben verfügbar sind, verwendet die App jetzt Indigo.

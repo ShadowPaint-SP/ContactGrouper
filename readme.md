@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="app/src/main/ic_launcher-playstore.png" alt="Contact Grouper app icon" width="180">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/horizontal-white.svg">
+    <img src="docs/brand/horizontal.svg" alt="Contact Grouper" width="460">
+  </picture>
 </p>
-
-# Contact Grouper
 
 Contact Grouper is an Android app for organizing device contacts into groups and assigning a ringtone to each group. It works directly with Android's contacts provider, so group memberships and ringtone changes are reflected in the system contacts database.
 
@@ -65,6 +66,10 @@ agent-device open de.drvlabs.contactgrouper contactgrouper://seed-demo-contacts
 ```
 
 Tap **Seed demo contacts**, then **Open Contact Grouper**. The fixtures live in Android Contacts, so both apps can see them. They include contacts with multiple group memberships and contacts without a group. Running the seeder again skips contacts it already added.
+
+## Branding
+
+[Logo files and usage guide](docs/brand/README.md) · [Google Play icon](app/src/main/ic_launcher-playstore.png)
 
 ## Google Play screenshots
 

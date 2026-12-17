@@ -1,1 +1,1 @@
-Fixed problems with manual sync and syncing at startup. Deleted contacts no longer block ringtone updates. When you remove a contact from a group, the app now preserves any newer ringtone you chose in Android Contacts.
+Contact Grouper has a new icon and an indigo theme when system colors are unavailable. Look for the five white figures on your home screen.

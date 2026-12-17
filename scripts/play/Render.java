@@ -11,9 +11,9 @@ class Render {
     record Panel(String scene, int background, int accent, String english, String german) {}
 
     static final Panel[] panels = {
-        new Panel("ringtone", 0x233876, 0xB6D7FF, "A ringtone for|every group", "Ein Klingelton|für jede Gruppe"),
+        new Panel("ringtone", 0x5542FA, 0xE5E0FF, "A ringtone for|every group", "Ein Klingelton|für jede Gruppe"),
         new Panel("groups", 0xB4E6D6, 0x125C51, "Your groups|at a glance", "Alle Gruppen|im Überblick"),
-        new Panel("select", 0xE2D3FF, 0x58329B, "Add several|people at once", "Mehrere Kontakte|auf einmal"),
+        new Panel("select", 0xE5E0FF, 0x4030B5, "Add several|people at once", "Mehrere Kontakte|auf einmal"),
         new Panel("search", 0xFFD6C2, 0x973F24, "Find contacts|by group", "Kontakte nach|Gruppe finden")
     };
 
@@ -50,23 +50,27 @@ class Render {
         var g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-        g.setPaint(new GradientPaint(0, 0, new Color(0x122354), 990, 490, new Color(0x3157B2)));
+        g.setPaint(new GradientPaint(0, 0, new Color(0x3522AD), 990, 490, new Color(0x5542FA)));
         g.fillRect(0, 0, 1024, 500);
         g.setStroke(new BasicStroke(2));
-        g.setColor(new Color(0x29B6D7FF, true));
+        g.setColor(new Color(0x29E5E0FF, true));
         for (int r = 190; r < 600; r += 21) g.drawOval(800-r, 250-r, r*2, r*2);
 
+        var icon = ImageIO.read(Path.of("app/src/main/ic_launcher-playstore.png").toFile());
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setClip(new RoundRectangle2D.Float(74, 113, 62, 62, 28, 28));
+        g.drawImage(icon, 74, 113, 62, 62, null);
+        g.setClip(null);
         g.setFont(font.deriveFont(30f));
-        g.setColor(new Color(0xBCD9FF));
-        g.drawString("Contact Grouper", 74, 156);
-        g.setFont(font.deriveFont(german ? 63f : 68f));
         g.setColor(Color.WHITE);
+        g.drawString("Contact Grouper", 150, 154);
+        g.setFont(font.deriveFont(german ? 63f : 68f));
         g.drawString(german ? "Ein Klingelton" : "A ringtone for", 70, 249);
         g.setColor(new Color(0xA1F1D6));
         g.drawString(german ? "für jede Gruppe" : "every group", 70, 322);
 
         var names = german ? new String[]{"Familie", "Freunde", "Arbeit"} : new String[]{"Family", "Friends", "Work"};
-        int[] colors = {0xFFCE94, 0xA1F1D6, 0xD6C1FF};
+        int[] colors = {0xFFCE94, 0xA1F1D6, 0xE5E0FF};
         for (int i = 0; i < 3; i++) {
             var card = (Graphics2D) g.create();
             card.translate(i == 1 ? 796 : 766, 137 + 113*i);
@@ -75,7 +79,7 @@ class Render {
             card.fillRoundRect(-147, -40, 294, 96, 46, 46);
             card.setColor(new Color(colors[i]));
             card.fillRoundRect(-147, -48, 294, 96, 46, 46);
-            card.setColor(new Color(0x162650));
+            card.setColor(new Color(0x1B1740));
             card.fillOval(-123, -18, 18, 18);
             card.fillOval(-101, -14, 14, 14);
             card.fillRoundRect(-130, 4, 32, 15, 13, 13);
@@ -114,7 +118,7 @@ class Render {
         float size = 112f * Math.min(1f, 930f / longest);
         g.setFont(font.deriveFont(size));
         for (int i = 0; i < lines.length; i++) {
-            g.setColor(i == 1 ? accent : panel.scene.equals("ringtone") ? Color.WHITE : new Color(0x152039));
+            g.setColor(i == 1 ? accent : panel.scene.equals("ringtone") ? Color.WHITE : new Color(0x1B1740));
             g.drawString(lines[i], (1080 - g.getFontMetrics().stringWidth(lines[i])) / 2f, 193 + (i - 0.5f) * size);
         }
 
